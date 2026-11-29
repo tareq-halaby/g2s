@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import threading
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
@@ -35,6 +36,7 @@ def stage_media(
     db: ManifestDB,
     exif_runner: MetadataApplier | None = None,
     on_progress: Callable[[str], None] | None = None,
+    stop_event: threading.Event | None = None,
 ) -> dict[str, int]:
     """Deduplicate scanned files, copy to staging/YYYY/MM, apply EXIF, and hash."""
     rows = db.get_by_status("scanned")
@@ -42,6 +44,10 @@ def stage_media(
     duplicate_skipped = 0
 
     for row in rows:
+        if stop_event is not None and stop_event.is_set():
+            if on_progress:
+                on_progress(f"Paused staging after {staged} files. Remaining: {len(rows) - staged - duplicate_skipped}.")
+            break
         canonical = db.find_canonical_by_raw_hash(row["raw_sha256"])
         if canonical is not None:
             db.mark_duplicate_skipped(row["id"], canonical["id"])

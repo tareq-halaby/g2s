@@ -298,6 +298,7 @@ _HTML_PAGE = """<!DOCTYPE html>
 
     <div class="actions">
       <button id="startBtn" class="primary" onclick="runAction('run')">Start Migration &amp; Verify 100%</button>
+      <button id="pauseBtn" class="secondary" style="display:none; border:1px solid var(--warn); color:var(--warn);" onclick="pauseMigration()">&#9208; Pause</button>
       <a id="reportLink" class="btn btn-ok" href="/report" target="_blank">Open Audit Report</a>
       <button id="cleanupBtn" class="secondary" style="display:none;" onclick="cleanupTemp()">Reclaim Local Temp Space</button>
       <label style="display:flex; align-items:center; gap:0.4rem; margin:0 0 0 auto; cursor:pointer;">
@@ -612,18 +613,22 @@ async function refresh() {
     }
 
     const startBtn = document.getElementById('startBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    pauseBtn.style.display = d.running ? 'inline-flex' : 'none';
     if (d.running) {
-      startBtn.textContent = 'Migration Running...';
+      startBtn.textContent = d.paused ? 'Pausing...' : 'Migration Running...';
+      pauseBtn.disabled = !!d.paused;
+      pauseBtn.textContent = d.paused ? 'Pausing...' : '⏸ Pause';
     } else if (allPassed) {
       startBtn.textContent = 'Migration Complete (100% Verified)';
     } else if (total > 0 && (stagedDone > 0 || d.counts.transferred > 0)) {
-      startBtn.textContent = 'Resume Migration & Verify 100%';
+      startBtn.textContent = '▶ Resume Migration & Verify 100%';
     } else {
       startBtn.textContent = 'Start Migration & Verify 100%';
     }
 
-    document.getElementById('runState').textContent = d.running ? '(Working...)' : '(Idle)';
-    document.querySelectorAll('button:not(.btn-close):not(#fsModal button):not(#toggleSetupBtn):not(#copyLogBtn)').forEach(b => b.disabled = d.running);
+    document.getElementById('runState').textContent = d.running ? (d.paused ? '(Pausing...)' : '(Working...)') : (d.paused ? '(Paused — ready to resume)' : '(Idle)');
+    document.querySelectorAll('button:not(.btn-close):not(#fsModal button):not(#toggleSetupBtn):not(#copyLogBtn):not(#pauseBtn)').forEach(b => b.disabled = d.running);
     document.getElementById('reportLink').style.display = d.report_exists ? 'inline-flex' : 'none';
 
     const logBox = document.getElementById('logs');
@@ -921,6 +926,15 @@ async function runAction(action) {
   refresh();
 }
 
+async function pauseMigration() {
+  const btn = document.getElementById('pauseBtn');
+  btn.disabled = true;
+  btn.textContent = 'Pausing...';
+  await fetch('/api/pause', { method: 'POST', body: '{}' });
+  showToast('Pausing after current files finish...');
+  refresh();
+}
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && document.getElementById('fsModal').classList.contains('open')) {
     closeFsModal();
@@ -946,9 +960,35 @@ class _UIState:
         self.nas_connected: bool = False
         self.lock = threading.Lock()
         self.running = False
+        self.paused = False
+        self.stop_event = threading.Event()
         self.logs: list[str] = [
             "Ready. Follow the 3 checks above, then click 'Start Migration & Verify 100%'."
         ]
+        self._load_prefs()
+
+    def _prefs_file(self) -> Path:
+        return WorkLayout(self.work_dir).state_dir / "ui_prefs.json"
+
+    def _load_prefs(self) -> None:
+        try:
+            pf = self._prefs_file()
+            if pf.is_file():
+                data = json.loads(pf.read_text(encoding="utf-8"))
+                if data.get("dest_dir") and not self.dest_dir:
+                    self.dest_dir = str(data["dest_dir"])
+        except Exception:
+            pass
+
+    def save_dest_pref(self, dest_dir: str) -> None:
+        if not dest_dir:
+            return
+        try:
+            pf = self._prefs_file()
+            pf.parent.mkdir(parents=True, exist_ok=True)
+            pf.write_text(json.dumps({"dest_dir": dest_dir}), encoding="utf-8")
+        except Exception:
+            pass
 
     def set_work_dir(self, wd: Path | str) -> WorkLayout:
         p = Path(wd)
@@ -963,6 +1003,7 @@ class _UIState:
             layout.ensure_dirs()
         except Exception as exc:
             self.log(f"Warning: Could not create directories in {layout.work_dir}: {exc}")
+        self._load_prefs()
         return layout
 
     def log(self, msg: str) -> None:
@@ -1175,6 +1216,9 @@ def create_ui_server(
                 state.log("Step 1/4: Scanning Takeout archives...")
                 res = scan_takeout(active_layout, db, on_progress=state.log)
                 state.log(f"Scan finished: {res}")
+                if state.stop_event.is_set():
+                    state.log("Paused after Step 1. Progress saved — click Resume anytime.")
+                    return
 
             if action in ("stage", "run"):
                 state.log("Step 2/4: Restoring EXIF metadata & staging...")
@@ -1188,11 +1232,24 @@ def create_ui_server(
                 if exif_path is not None:
                     with ExifToolRunner(exif_path, active_layout.tmp_dir) as runner:
                         res = stage_media(
-                            active_layout, db, exif_runner=runner, on_progress=state.log
+                            active_layout,
+                            db,
+                            exif_runner=runner,
+                            on_progress=state.log,
+                            stop_event=state.stop_event,
                         )
                 else:
-                    res = stage_media(active_layout, db, exif_runner=None, on_progress=state.log)
+                    res = stage_media(
+                        active_layout,
+                        db,
+                        exif_runner=None,
+                        on_progress=state.log,
+                        stop_event=state.stop_event,
+                    )
                 state.log(f"Stage finished: {res}")
+                if state.stop_event.is_set():
+                    state.log("Paused during Step 2. Progress saved — click Resume anytime.")
+                    return
 
             if action in ("transfer", "run"):
                 norm = normalize_nas_input(str(dest))
@@ -1203,13 +1260,31 @@ def create_ui_server(
                 if not str(dest).strip():
                     state.log("ERROR: Synology NAS destination path is required.")
                     return
-                state.log(f"Step 3/4: Transferring files to {dest}...")
-                res = transfer_to_nas(active_layout, db, dest, on_progress=state.log)
+                state.save_dest_pref(str(dest))
+                state.log(f"Step 3/4: Transferring files to {dest} (6 parallel workers)...")
+                res = transfer_to_nas(
+                    active_layout,
+                    db,
+                    dest,
+                    on_progress=state.log,
+                    stop_event=state.stop_event,
+                )
                 state.log(f"Transfer finished: {res}")
+                if state.stop_event.is_set():
+                    state.log("Paused during Step 3. Progress saved — click Resume anytime.")
+                    return
 
             if action in ("verify", "run"):
-                state.log("Step 4/4: Verifying SHA-256 checksums on NAS...")
-                res = verify_nas(active_layout, db, on_progress=state.log)
+                state.log("Step 4/4: Verifying SHA-256 checksums on NAS (6 parallel workers)...")
+                res = verify_nas(
+                    active_layout,
+                    db,
+                    on_progress=state.log,
+                    stop_event=state.stop_event,
+                )
+                if state.stop_event.is_set():
+                    state.log(f"Paused during Step 4 ({res}). Progress saved — click Resume anytime.")
+                    return
                 html_path, _ = write_reports(active_layout, db)
                 state.log(f"Verify finished: {res} | Report: {html_path}")
         except Exception as exc:
@@ -1253,6 +1328,7 @@ def create_ui_server(
                 with state.lock:
                     logs = list(state.logs)
                     running = state.running
+                    paused = state.paused
                     dest_dir = state.dest_dir
                     nas_connected = state.nas_connected
 
@@ -1275,6 +1351,7 @@ def create_ui_server(
                         "takeout_zip_names": [z.name for z in zips],
                         "report_exists": (active_layout.reports_dir / "audit_report.html").is_file(),
                         "running": running,
+                        "paused": paused,
                         "logs": logs,
                     },
                 )
@@ -1439,6 +1516,15 @@ def create_ui_server(
                 self._send_json(HTTPStatus.OK, {"cleaned": True})
                 return
 
+            if self.path == "/api/pause":
+                with state.lock:
+                    if state.running:
+                        state.paused = True
+                        state.stop_event.set()
+                state.log("Pause requested — finishing current batch safely...")
+                self._send_json(HTTPStatus.OK, {"pausing": True})
+                return
+
             if self.path != "/api/action":
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -1450,6 +1536,8 @@ def create_ui_server(
                     return
                 if payload.get("dest"):
                     state.dest_dir = str(payload.get("dest")).strip()
+                state.paused = False
+                state.stop_event.clear()
                 state.running = True
             threading.Thread(target=_run_worker, args=(payload,), daemon=True).start()
             self._send_json(HTTPStatus.ACCEPTED, {"started": True})

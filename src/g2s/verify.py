@@ -5,8 +5,10 @@ from __future__ import annotations
 import csv
 import datetime
 import html
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from g2s.config import WorkLayout
 from g2s.db import ManifestDB
@@ -17,49 +19,64 @@ def verify_nas(
     layout: WorkLayout,
     db: ManifestDB,
     on_progress: Callable[[str], None] | None = None,
+    stop_event: threading.Event | None = None,
+    max_workers: int = 6,
 ) -> dict[str, int]:
-    """Re-read every transferred/verified file on the NAS and check size + SHA-256."""
-    rows = (
-        db.get_by_status("transferred")
-        + db.get_by_status("verify_failed")
-        + db.get_by_status("verified")
-    )
+    """Re-read transferred files on the NAS in parallel and check size + SHA-256."""
+    rows = db.get_by_status("transferred") + db.get_by_status("verify_failed")
+    total = len(rows)
+    if total == 0:
+        return {"verified": 0, "failed": 0}
+
     verified = 0
     failed = 0
 
-    for idx, row in enumerate(rows, start=1):
+    def _verify_one(row: dict[str, Any]) -> tuple[int, bool, str | None]:
         dest_str = row.get("dest_path")
         if not dest_str:
-            db.update_verify(row["id"], False, "Missing destination path")
-            failed += 1
-            continue
+            return (row["id"], False, "Missing destination path")
 
         dest = Path(dest_str)
         if not dest.is_file():
-            db.update_verify(row["id"], False, "File missing on NAS")
-            failed += 1
-            continue
+            return (row["id"], False, "File missing on NAS")
 
         actual_size = dest.stat().st_size
         if actual_size != row["staged_size"]:
-            db.update_verify(
+            return (
                 row["id"],
                 False,
                 f"Size mismatch: expected {row['staged_size']}, got {actual_size}",
             )
-            failed += 1
-            continue
 
         actual_hash = sha256_file(dest)
         if actual_hash != row["staged_sha256"]:
-            db.update_verify(row["id"], False, "SHA-256 mismatch")
-            failed += 1
-            continue
+            return (row["id"], False, "SHA-256 mismatch")
 
-        db.update_verify(row["id"], True, None)
-        verified += 1
-        if on_progress and idx % 50 == 0:
-            on_progress(f"Verified {idx}/{len(rows)} files on NAS...")
+        return (row["id"], True, None)
+
+    done = 0
+    batch_size = max(1, max_workers * 4)
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        for start in range(0, total, batch_size):
+            if stop_event is not None and stop_event.is_set():
+                if on_progress:
+                    on_progress(
+                        f"Paused verification at {done}/{total} files. Remaining: {total - done}."
+                    )
+                break
+
+            batch = rows[start : start + batch_size]
+            futures = [pool.submit(_verify_one, r) for r in batch]
+            for fut in as_completed(futures):
+                row_id, ok, err = fut.result()
+                db.update_verify(row_id, ok, err)
+                done += 1
+                if ok:
+                    verified += 1
+                else:
+                    failed += 1
+                if on_progress and done % 50 == 0:
+                    on_progress(f"Verified {done}/{total} files on NAS...")
 
     return {"verified": verified, "failed": failed}
 
