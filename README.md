@@ -4,6 +4,16 @@ A simple, open-source, **zero-dependency** Python tool (with a built-in local **
 
 ---
 
+## Screenshots
+
+### 3 Quick Checks & Folder/NAS Setup
+![G2S Setup Checks](docs/screenshots/setup-checks.jpg)
+
+### Live 4-Stage Pipeline, Parallel Transfer & Pause/Resume
+![G2S Migration Progress](docs/screenshots/migration-progress.jpg)
+
+---
+
 ## Why G2S?
 - **No Docker or NAS scripts required:** Runs on your Windows/Mac/Linux PC and copies over LAN SMB to Synology Photos (`/home/Photos` or `/photo`).
 - **Protects small `C:` drives:** All Takeout zips, extracted files, staging, temp files (`TMP`/`TEMP`), SQLite state, and reports default to **`D:\G2S\`**.
