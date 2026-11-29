@@ -39,6 +39,10 @@ A simple, open-source, **zero-dependency** Python tool (with a built-in local **
 4. Pick your **Work Folder** (using **Browse...**), click **Auto-Detect NAS** (or enter your Synology IP/SMB path like `\\192.168.1.100\home\Photos\GooglePhotos`), sign in if prompted, and click **Start Migration & Verify 100%**.
 5. Use **⏸ Pause** anytime if you need to stop and resume later. When finished, click **Open Audit Report** and confirm the green **`100% VERIFIED`** badge.
 
+### Pausing & Continuing Tomorrow
+1. Click **⏸ Pause** — G2S finishes the current small batch cleanly, saves every completed file in `<work_dir>\state\manifest.db`, and stops without leaving half-written files on your NAS.
+2. When you're ready to continue (even after shutting down your PC), launch `launch_ui.bat` again, select your Work Folder, and click **▶ Resume Migration & Verify 100%**. G2S skips everything already completed and picks up from the exact next file.
+
 ---
 
 ## CLI Usage
