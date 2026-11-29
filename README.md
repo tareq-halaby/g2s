@@ -62,3 +62,7 @@ python -m pytest -v
 ```
 
 Licensed under the [MIT License](LICENSE).
+
+---
+
+Built by **Tareq Halaby** · [tareq.im](https://tareq.im) · [GitHub](https://github.com/tareq-halaby)

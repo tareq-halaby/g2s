@@ -325,6 +325,12 @@ _HTML_PAGE = """<!DOCTYPE html>
     </div>
     <div id="logs" class="log-box"></div>
   </div>
+
+  <footer style="text-align:center; color:var(--muted); font-size:0.8rem; margin-top:1.25rem; padding-top:0.75rem; border-top:1px solid var(--border);">
+    Built by <strong style="color:var(--text);">Tareq Halaby</strong> &middot;
+    <a href="https://tareq.im" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none;">tareq.im</a> &middot;
+    <a href="https://github.com/tareq-halaby" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none;">GitHub</a>
+  </footer>
 </div>
 
 <div id="toast" class="toast"></div>
