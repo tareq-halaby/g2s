@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 MEDIA_EXTENSIONS: frozenset[str] = frozenset(
@@ -34,11 +34,27 @@ MEDIA_EXTENSIONS: frozenset[str] = frozenset(
 )
 
 
+def get_default_work_dir() -> Path:
+    """Return default work directory: the project root directory."""
+    project_root = Path(__file__).resolve().parent.parent.parent
+    if (project_root / "pyproject.toml").is_file() or (project_root / "README.md").is_file():
+        return project_root
+    return Path.cwd().resolve()
+
+
 @dataclass(frozen=True)
 class WorkLayout:
-    """Defines all working directories under `work_dir` (defaults to D:\\G2S)."""
+    """Defines all working directories under `work_dir` (defaults to project root directory)."""
 
-    work_dir: Path = Path("D:/G2S")
+    work_dir: Path = field(default_factory=get_default_work_dir)
+
+    def __post_init__(self) -> None:
+        p = Path(self.work_dir) if not isinstance(self.work_dir, Path) else self.work_dir
+        try:
+            resolved = p.resolve()
+        except Exception:
+            resolved = p
+        object.__setattr__(self, "work_dir", resolved)
 
     @property
     def takeout_dir(self) -> Path:

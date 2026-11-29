@@ -7,3 +7,10 @@ build/
 .venv/
 venv/
 .superpowers/
+takeout/
+extracted/
+staging/
+state/
+tmp/
+tools/
+reports/

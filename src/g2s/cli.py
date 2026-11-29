@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from g2s.config import WorkLayout
+from g2s.config import WorkLayout, get_default_work_dir
 from g2s.db import ManifestDB
 from g2s.exif import ExifToolRunner, find_exiftool
 from g2s.stage import stage_media
@@ -26,11 +26,11 @@ def _build_parser() -> argparse.ArgumentParser:
         p.add_argument(
             "--work-dir",
             type=Path,
-            default=Path("D:/G2S"),
-            help="Working directory on a large drive (default: D:\\G2S)",
+            default=None,
+            help="Working directory (default: project root directory)",
         )
 
-    p_init = sub.add_parser("init", help="Create D:\\G2S directories and manifest DB")
+    p_init = sub.add_parser("init", help="Create G2S directories and manifest DB")
     add_work_dir(p_init)
 
     p_scan = sub.add_parser("scan", help="Unpack Takeout zips and inventory media")
@@ -73,7 +73,7 @@ def _run_stage(layout: WorkLayout, db: ManifestDB, no_exiftool: bool) -> int:
     if exif_path is None:
         print(
             f"ERROR: exiftool not found in {layout.tools_dir} or PATH. "
-            "Place exiftool.exe in D:\\G2S\\tools\\ or pass --no-exiftool."
+            f"Place exiftool.exe in {layout.tools_dir} or pass --no-exiftool."
         )
         return 1
 
@@ -101,7 +101,7 @@ def _run_verify(layout: WorkLayout, db: ManifestDB) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    layout = WorkLayout(args.work_dir)
+    layout = WorkLayout(args.work_dir) if args.work_dir is not None else WorkLayout()
     layout.ensure_dirs()
     db = ManifestDB(layout.manifest_db)
     db.init_schema()

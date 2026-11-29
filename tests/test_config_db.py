@@ -1,11 +1,11 @@
 from pathlib import Path
-from g2s.config import WorkLayout, MEDIA_EXTENSIONS
+from g2s.config import WorkLayout, MEDIA_EXTENSIONS, get_default_work_dir
 from g2s.db import ManifestDB
 
 
-def test_work_layout_defaults_to_d_drive(tmp_path: Path):
+def test_work_layout_defaults_to_project_dir(tmp_path: Path):
     default = WorkLayout()
-    assert default.work_dir == Path("D:/G2S")
+    assert default.work_dir == get_default_work_dir()
     custom = WorkLayout(tmp_path / "G2S")
     custom.ensure_dirs()
     for d in (

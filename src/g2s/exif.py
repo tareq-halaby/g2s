@@ -1,4 +1,4 @@
-"""ExifTool batch-mode runner with TEMP/TMP pinned to the D: workspace."""
+"""ExifTool batch-mode runner with TEMP/TMP pinned to the workspace."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import datetime
 import os
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -13,20 +14,52 @@ from g2s.config import WorkLayout
 
 
 def find_exiftool(layout: WorkLayout) -> Path | None:
-    """Locate exiftool in D:\\G2S\\tools, system PATH, or standard Windows install paths."""
+    """Locate exiftool in tools_dir, subdirectories, work_dir, system PATH, or Windows paths."""
+    # 1. Direct candidate check in tools_dir
     for name in ("exiftool.exe", "exiftool(-k).exe", "exiftool"):
         candidate = layout.tools_dir / name
         if candidate.is_file():
             return candidate
+
+    # 2. Check subdirectories of tools_dir (e.g. tools/exiftool-13.64_64/exiftool(-k).exe)
+    if layout.tools_dir.is_dir():
+        for candidate in sorted(layout.tools_dir.rglob("exiftool*.exe")):
+            if candidate.is_file():
+                return candidate
+
+    # 3. Check directly in work_dir
+    for name in ("exiftool.exe", "exiftool(-k).exe", "exiftool"):
+        candidate = layout.work_dir / name
+        if candidate.is_file():
+            return candidate
+
+    # 4. Check if an exiftool*.zip is present in tools_dir or work_dir, and auto-extract it
+    for search_dir in (layout.tools_dir, layout.work_dir):
+        if search_dir.is_dir():
+            for zpath in sorted(search_dir.glob("exiftool*.zip")):
+                try:
+                    layout.tools_dir.mkdir(parents=True, exist_ok=True)
+                    with zipfile.ZipFile(zpath, "r") as zf:
+                        zf.extractall(layout.tools_dir)
+                    for candidate in sorted(layout.tools_dir.rglob("exiftool*.exe")):
+                        if candidate.is_file():
+                            return candidate
+                except Exception:
+                    pass
+
+    # 5. System PATH
     found = shutil.which("exiftool")
     if found:
         return Path(found)
+
+    # 6. Windows standard install locations
     for win_path in (
         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "ExifTool" / "ExifTool.exe",
         Path("C:/Program Files/ExifTool/ExifTool.exe"),
     ):
         if win_path.is_file():
             return win_path
+
     return None
 
 

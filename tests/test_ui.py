@@ -34,6 +34,7 @@ def test_ui_server_status_and_scan_action(tmp_path: Path):
             assert "G2S" in body
             assert "Test NAS Connection" in body
             assert "Start Migration" in body
+            assert "Browse..." in body
 
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status") as resp:
             data = json.loads(resp.read().decode("utf-8"))
@@ -41,6 +42,53 @@ def test_ui_server_status_and_scan_action(tmp_path: Path):
             assert data["running"] is False
             assert data["takeout_zip_count"] == 1
             assert data["work_free_bytes"] > 0
+
+        # Dynamic work_dir change via query param in /api/status creates needed folders and detects files
+        work2 = tmp_path / "NewLocation"
+        work2.mkdir(parents=True, exist_ok=True)
+        # Place a zip directly in work2 (not even in takeout/ subfolder)
+        with zipfile.ZipFile(work2 / "takeout-direct.zip", "w") as zf:
+            zf.writestr("Takeout/Google Photos/b.jpg", b"img2")
+            zf.writestr(
+                "Takeout/Google Photos/b.jpg.json",
+                json.dumps({"photoTakenTime": {"timestamp": "1700000000"}}),
+            )
+
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/api/status?work_dir=" + urllib.parse.quote(str(work2))
+        ) as resp:
+            data2 = json.loads(resp.read().decode("utf-8"))
+            assert data2["work_dir"] == str(work2)
+            assert data2["takeout_zip_count"] == 1
+            assert "takeout-direct.zip" in data2["takeout_zip_names"]
+            # Verify folders were created
+            assert (work2 / "takeout").is_dir()
+            assert (work2 / "tools").is_dir()
+            assert (work2 / "staging").is_dir()
+
+        # Test /api/set-work-dir endpoint
+        work3 = tmp_path / "ThirdLocation"
+        req_set = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/set-work-dir",
+            data=json.dumps({"work_dir": str(work3)}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_set) as resp:
+            set_res = json.loads(resp.read().decode("utf-8"))
+            assert set_res["ok"] is True
+            assert (work3 / "takeout").is_dir()
+            assert (work3 / "tools").is_dir()
+
+        # Test /api/browse-fs endpoint
+        browse_url = f"http://127.0.0.1:{port}/api/browse-fs?path=" + urllib.parse.quote(str(tmp_path))
+        with urllib.request.urlopen(browse_url) as resp:
+            fs_res = json.loads(resp.read().decode("utf-8"))
+            assert fs_res["ok"] is True
+            folder_names = [f["name"] for f in fs_res["folders"]]
+            assert "G2S" in folder_names
+            assert "NewLocation" in folder_names
+            assert len(fs_res["drives"]) > 0
 
         # Cleanup must be blocked before 100% verification
         req_clean = urllib.request.Request(
@@ -101,6 +149,7 @@ def test_ui_server_status_and_scan_action(tmp_path: Path):
             disc_res = json.loads(resp.read().decode("utf-8"))
             assert isinstance(disc_res["targets"], list)
 
+        # Switch back to work to test scan action
         req = urllib.request.Request(
             f"http://127.0.0.1:{port}/api/action",
             data=json.dumps({"action": "scan", "work_dir": str(work)}).encode("utf-8"),
@@ -111,7 +160,7 @@ def test_ui_server_status_and_scan_action(tmp_path: Path):
             assert resp.status == 202
 
         for _ in range(40):
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status") as resp:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status?work_dir=" + urllib.parse.quote(str(work))) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 if not data["running"] and data["counts"]["scanned"] == 1:
                     break

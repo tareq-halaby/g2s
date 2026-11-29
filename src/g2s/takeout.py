@@ -30,14 +30,46 @@ def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
     return h.hexdigest()
 
 
+def find_takeout_archives(layout: WorkLayout) -> list[Path]:
+    """Find Takeout .zip files in takeout_dir, work_dir, or parent directory."""
+    zips: list[Path] = []
+    seen_names: set[str] = set()
+
+    def add_from_dir(d: Path, pattern: str = "*.zip") -> None:
+        if d.is_dir():
+            try:
+                for p in d.glob(pattern):
+                    if p.is_file() and p.name not in seen_names:
+                        if p.name.lower().startswith("exiftool"):
+                            continue
+                        seen_names.add(p.name)
+                        zips.append(p)
+            except Exception:
+                pass
+
+    # 1. Primary: takeout_dir (*.zip)
+    add_from_dir(layout.takeout_dir, "*.zip")
+
+    # 2. Directly in work_dir (*.zip)
+    add_from_dir(layout.work_dir, "*.zip")
+
+    # 3. If still empty, check parent if it has takeout*.zip
+    if not zips and layout.work_dir.parent != layout.work_dir:
+        add_from_dir(layout.work_dir.parent, "takeout*.zip")
+        add_from_dir(layout.work_dir.parent, "Takeout*.zip")
+
+    return sorted(zips, key=lambda p: p.name)
+
+
 def extract_archives(
     layout: WorkLayout,
     db: ManifestDB,
     on_progress: Callable[[str], None] | None = None,
 ) -> list[str]:
-    """Extract unextracted .zip archives from takeout_dir into extracted_dir."""
+    """Extract unextracted .zip archives into extracted_dir."""
     extracted: list[str] = []
-    for zpath in sorted(layout.takeout_dir.glob("*.zip")):
+    archives = find_takeout_archives(layout)
+    for zpath in archives:
         if db.is_archive_extracted(zpath.name):
             continue
         if on_progress:
