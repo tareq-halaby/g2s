@@ -14,43 +14,47 @@ A simple, open-source, **zero-dependency** Python tool (with a built-in local **
 
 ---
 
-## Why G2S?
-- **No Docker or NAS scripts required:** Runs on your Windows/Mac/Linux PC and copies over LAN SMB to Synology Photos (`/home/Photos` or `/photo`).
-- **Protects small `C:` drives:** All Takeout zips, extracted files, staging, temp files (`TMP`/`TEMP`), SQLite state, and reports default to **`D:\G2S\`**.
-- **Fixes Google Takeout metadata:** Uses `ExifTool` in fast batch mode to embed capture dates, GPS coordinates, and descriptions from `.json` sidecars (including `.supplemental-metadata.json`, truncated filenames, `-edited`, and `(1)` duplicates) into `YYYY/MM/` folders.
-- **Resumable & atomic:** Tracks every file in SQLite (`D:\G2S\state\manifest.db`). Interrupted transfers use `.g2s_tmp` and never leave half-written files.
+## Key Features
+
+- **Zero-CLI Setup & Folder Browser:** Browse drives and folders directly in the Web UI (or via native OS folder dialog), see free space per drive, and auto-create all required working folders (`takeout/`, `extracted/`, `staging/`, `state/`, `tmp/`, `tools/`, `reports/`) in any directory you choose (defaults to the project folder).
+- **6-Worker Parallel SMB Transfer & Verification:** Copies and SHA-256 verifies files over LAN SMB using 6 concurrent workers with cached folder creation and atomic `.g2s_tmp` + `os.replace` writes—dramatically faster than single-file sequential copying while never leaving half-written files.
+- **Pause & Resume Anytime:** Click **⏸ Pause** at any point to stop cleanly after the current batch finishes. Your exact progress (`state/manifest.db`) and NAS destination (`state/ui_prefs.json`) are saved on disk so you can click **▶ Resume Migration & Verify 100%** later—even the next day or after a reboot.
+- **Live 4-Stage Pipeline Dashboard:** Tracks **1. Scan Takeout → 2. Fix EXIF & Stage → 3. Transfer to NAS → 4. Verify 100%** with per-stage progress bars, remaining file counts, live speed (`files/s`), ETA, elapsed timer, and a color-coded Activity Log.
+- **Smart Takeout & ExifTool Auto-Detection:** Finds Takeout `.zip` archives in `takeout/`, the work folder, or its parent directory, and automatically unpacks `exiftool*.zip` into `tools/` (converting `exiftool(-k).exe` to non-interactive `exiftool.exe`).
+- **1-Click NAS Discovery & Inline SMB Sign-In:** Auto-detects Synology NAS devices on your LAN, extracts LAN IPs from direct QuickConnect URLs, and includes an inline Windows SMB sign-in form with clickable shared-folder chips.
+- **Fixes Google Takeout Metadata:** Uses `ExifTool` in fast `-stay_open` batch mode to restore capture dates, GPS coordinates, and descriptions from `.json` sidecars (`.supplemental-metadata.json`, truncated filenames, `-edited`, and `(1)` duplicates) into clean `YYYY/MM/` folders, deduplicating exact SHA-256 matches.
 - **100% SHA-256 Audit Report:** Re-reads every file on the NAS after transfer and generates `audit_report.html` + `audit_issues.csv`.
 
 ---
 
-## Quick Start (Easiest: Web UI)
+## Quick Start (Web UI)
 
-1. **Requirements:** Python 3.11+ and [ExifTool](https://exiftool.org/) (`exiftool.exe` placed in `D:\G2S\tools\exiftool.exe` or on your `PATH`).
-2. **Export from Google Photos:** Go to [takeout.google.com](https://takeout.google.com), select **Google Photos**, set archive size to **50 GB**, and save the `.zip` files into **`D:\G2S\takeout\`**.
+1. **Requirements:** Python 3.11+ and [ExifTool](https://exiftool.org/) (drop the downloaded `exiftool*.zip` or `exiftool.exe` into `<work_dir>\tools\`, or add `exiftool` to `PATH`).
+2. **Export from Google Photos:** Go to [takeout.google.com](https://takeout.google.com), select **Google Photos**, set archive size to **50 GB**, and save the `.zip` files into `<work_dir>\takeout\` (or directly in your work folder).
 3. **Launch the Web UI:**
    - Double-click **`launch_ui.bat`** (Windows), or run:
      ```bash
-     PYTHONPATH=src python -m g2s ui --work-dir D:\G2S
+     PYTHONPATH=src python -m g2s ui
      ```
-4. Click **Auto-Detect NAS** (or enter your Synology IP/SMB path, e.g. `\\192.168.1.100\home\Photos\GooglePhotos`) and click **Start Migration & Verify 100%**.
-5. When finished, click **Open Audit Report** and confirm the green **`100% VERIFIED`** badge.
+4. Pick your **Work Folder** (using **Browse...**), click **Auto-Detect NAS** (or enter your Synology IP/SMB path like `\\192.168.1.100\home\Photos\GooglePhotos`), sign in if prompted, and click **Start Migration & Verify 100%**.
+5. Use **⏸ Pause** anytime if you need to stop and resume later. When finished, click **Open Audit Report** and confirm the green **`100% VERIFIED`** badge.
 
 ---
 
 ## CLI Usage
 
 ```bash
-# 1. Create D:\G2S folders and manifest.db
-PYTHONPATH=src python -m g2s init --work-dir D:\G2S
+# 1. Initialize workspace folders and manifest.db (defaults to project dir, or pass --work-dir)
+PYTHONPATH=src python -m g2s init --work-dir H:\G2S
 
 # 2. Run the full pipeline (scan -> stage -> transfer -> verify)
-PYTHONPATH=src python -m g2s run --work-dir D:\G2S --dest "\\192.168.1.100\home\Photos\GooglePhotos"
+PYTHONPATH=src python -m g2s run --work-dir H:\G2S --dest "\\192.168.1.100\home\Photos\GooglePhotos"
 
 # Or run individual resumable steps:
-PYTHONPATH=src python -m g2s scan --work-dir D:\G2S
-PYTHONPATH=src python -m g2s stage --work-dir D:\G2S
-PYTHONPATH=src python -m g2s transfer --work-dir D:\G2S --dest "\\192.168.1.100\home\Photos\GooglePhotos"
-PYTHONPATH=src python -m g2s verify --work-dir D:\G2S
+PYTHONPATH=src python -m g2s scan --work-dir H:\G2S
+PYTHONPATH=src python -m g2s stage --work-dir H:\G2S
+PYTHONPATH=src python -m g2s transfer --work-dir H:\G2S --dest "\\192.168.1.100\home\Photos\GooglePhotos"
+PYTHONPATH=src python -m g2s verify --work-dir H:\G2S
 ```
 
 ---
