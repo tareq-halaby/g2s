@@ -91,6 +91,20 @@ _HTML_PAGE = """<!DOCTYPE html>
   .stage-card.active .stage-head { color: var(--accent); }
   .stage-card.done .stage-head { color: var(--ok); }
   .stage-meta { font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stage-mini-bg { height: 3px; background: #1a2742; border-radius: 999px; margin-top: 0.45rem; overflow: hidden; }
+  .stage-mini-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.3s ease; }
+  .stage-card.done .stage-mini-fill { background: var(--ok); width: 100%; }
+  .chip-btn { background: #1a2742; color: var(--text); border: 1px solid #2b3e63; padding: 0.32rem 0.65rem; border-radius: 999px; font-size: 0.78rem; font-weight: 500; }
+  .chip-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: rgba(56,189,248,0.08); }
+  .log-box { background: #040812; padding: 0.8rem 0.9rem; border-radius: 8px; height: 200px; overflow: auto; font-family: ui-monospace, monospace; font-size: 0.79rem; color: #cbd5e1; margin: 0.5rem 0 0; border: 1px solid var(--border); line-height: 1.5; }
+  .log-box::-webkit-scrollbar { width: 8px; height: 8px; }
+  .log-box::-webkit-scrollbar-thumb { background: #263552; border-radius: 4px; }
+  .log-line { white-space: pre-wrap; word-break: break-word; }
+  .log-line.err { color: #fca5a5; }
+  .log-line.ok { color: #86efac; }
+  .log-line.warn { color: #fcd34d; }
+  .toast { position: fixed; bottom: 1.25rem; right: 1.25rem; background: #1e293b; color: var(--text); border: 1px solid var(--accent); padding: 0.65rem 1rem; border-radius: 10px; font-size: 0.84rem; box-shadow: 0 12px 28px rgba(0,0,0,0.5); z-index: 2000; opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity 0.2s, transform 0.2s; }
+  .toast.show { opacity: 1; transform: translateY(0); }
   .actions { display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: center; }
   button, a.btn { padding: 0.55rem 0.95rem; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; text-decoration: none; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; transition: background 0.15s, transform 0.1s, opacity 0.15s; }
   button:active:not(:disabled) { transform: translateY(1px); }
@@ -237,18 +251,22 @@ _HTML_PAGE = """<!DOCTYPE html>
       <div id="st1" class="stage-card">
         <div class="stage-head"><span>1. Scan Takeout</span><span id="st1Badge">Pending</span></div>
         <div id="st1Meta" class="stage-meta">0 files</div>
+        <div class="stage-mini-bg"><div id="st1Bar" class="stage-mini-fill"></div></div>
       </div>
       <div id="st2" class="stage-card">
         <div class="stage-head"><span>2. Fix EXIF &amp; Stage</span><span id="st2Badge">Pending</span></div>
         <div id="st2Meta" class="stage-meta">Waiting</div>
+        <div class="stage-mini-bg"><div id="st2Bar" class="stage-mini-fill"></div></div>
       </div>
       <div id="st3" class="stage-card">
         <div class="stage-head"><span>3. Transfer to NAS</span><span id="st3Badge">Pending</span></div>
         <div id="st3Meta" class="stage-meta">Waiting</div>
+        <div class="stage-mini-bg"><div id="st3Bar" class="stage-mini-fill"></div></div>
       </div>
       <div id="st4" class="stage-card">
         <div class="stage-head"><span>4. Verify 100%</span><span id="st4Badge">Pending</span></div>
         <div id="st4Meta" class="stage-meta">Waiting</div>
+        <div class="stage-mini-bg"><div id="st4Bar" class="stage-mini-fill"></div></div>
       </div>
     </div>
 
@@ -284,12 +302,14 @@ _HTML_PAGE = """<!DOCTYPE html>
       <label style="margin:0;">Activity Log <span id="runState"></span></label>
       <button type="button" id="copyLogBtn" class="secondary" style="padding:0.28rem 0.65rem; font-size:0.76rem;" onclick="copyLogs()">Copy Logs</button>
     </div>
-    <pre id="logs"></pre>
+    <div id="logs" class="log-box"></div>
   </div>
 </div>
 
+<div id="toast" class="toast"></div>
+
 <!-- In-Browser Folder Browser Modal -->
-<div id="fsModal" class="modal-overlay">
+<div id="fsModal" class="modal-overlay" onclick="if(event.target===this)closeFsModal()">
   <div class="modal">
     <div class="modal-head">
       <h3 id="fsModalTitle">Browse Folder</h3>
@@ -329,203 +349,266 @@ let currentFsTargetId = 'workDir';
 let fsCurrentPath = '';
 let fsParentPath = null;
 let rateBaseline = null; // { time, count, stage }
+let runStartedAt = null;
+let toastTimer = null;
+let refreshTimer = null;
+let userToggledSetup = false;
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function formatDuration(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return h + 'h ' + m + 'm';
+  if (m > 0) return m + 'm ' + rem + 's';
+  return rem + 's';
+}
 
 function formatEta(seconds) {
   if (!isFinite(seconds) || seconds <= 0) return '';
-  if (seconds < 60) return '~' + Math.round(seconds) + 's left';
-  const mins = Math.floor(seconds / 60);
-  if (mins < 60) return '~' + mins + 'm left';
-  const hrs = Math.floor(mins / 60);
-  return '~' + hrs + 'h ' + (mins % 60) + 'm left';
+  return '~' + formatDuration(seconds) + ' left';
 }
 
-function toggleSetup() {
+function toggleSetup(forceState) {
   const body = document.getElementById('setupBody');
   const btn = document.getElementById('toggleSetupBtn');
+  if (typeof forceState === 'boolean') {
+    body.style.display = forceState ? 'block' : 'none';
+    btn.textContent = forceState ? 'Hide' : 'Show';
+    return;
+  }
+  userToggledSetup = true;
   const hidden = body.style.display === 'none';
   body.style.display = hidden ? 'block' : 'none';
   btn.textContent = hidden ? 'Hide' : 'Show';
 }
 
 async function copyLogs() {
-  const text = document.getElementById('logs').textContent;
+  const text = Array.from(document.querySelectorAll('#logs .log-line')).map(n => n.textContent).join('\n');
   try {
     await navigator.clipboard.writeText(text);
     const btn = document.getElementById('copyLogBtn');
     btn.textContent = 'Copied!';
+    showToast('Activity logs copied to clipboard');
     setTimeout(() => { btn.textContent = 'Copy Logs'; }, 1500);
   } catch (e) {}
 }
 
+function scheduleNextRefresh(isRunning) {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(refresh, isRunning ? 850 : 2000);
+}
+
 async function refresh() {
-  const workDirVal = document.getElementById('workDir').value.trim();
-  const res = await fetch('/api/status?work_dir=' + encodeURIComponent(workDirVal));
-  const d = await res.json();
+  let isRunning = false;
+  try {
+    const workDirVal = document.getElementById('workDir').value.trim();
+    const res = await fetch('/api/status?work_dir=' + encodeURIComponent(workDirVal));
+    const d = await res.json();
+    isRunning = !!d.running;
 
-  document.getElementById('cTotal').textContent = (d.counts.total || 0).toLocaleString();
-  document.getElementById('cScanned').textContent = (d.counts.scanned || 0).toLocaleString();
-  document.getElementById('cStaged').textContent = (d.counts.staged || 0).toLocaleString();
-  document.getElementById('cDup').textContent = (d.counts.duplicate_skipped || 0).toLocaleString();
-  document.getElementById('cTrans').textContent = (d.counts.transferred || 0).toLocaleString();
-  document.getElementById('cVer').textContent = (d.counts.verified || 0).toLocaleString();
-  document.getElementById('cFail').textContent = (d.counts.verify_failed || 0).toLocaleString();
+    document.getElementById('cTotal').textContent = (d.counts.total || 0).toLocaleString();
+    document.getElementById('cScanned').textContent = (d.counts.scanned || 0).toLocaleString();
+    document.getElementById('cStaged').textContent = (d.counts.staged || 0).toLocaleString();
+    document.getElementById('cDup').textContent = (d.counts.duplicate_skipped || 0).toLocaleString();
+    document.getElementById('cTrans').textContent = (d.counts.transferred || 0).toLocaleString();
+    document.getElementById('cVer').textContent = (d.counts.verified || 0).toLocaleString();
+    document.getElementById('cFail').textContent = (d.counts.verify_failed || 0).toLocaleString();
 
-  const destInput = document.getElementById('destDir');
-  if (!destInput.value && d.dest_dir) {
-    destInput.value = d.dest_dir;
-    localStorage.setItem('g2s_destDir', d.dest_dir);
-  }
-  if (d.nas_connected) {
-    document.getElementById('dotNas').className = 'dot ok';
-  }
-
-  document.getElementById('subWorkDir').textContent = d.work_dir;
-
-  const dotExif = document.getElementById('dotExif');
-  const descExif = document.getElementById('descExif');
-  if (d.exiftool_found) {
-    dotExif.className = 'dot ok';
-    descExif.textContent = 'Ready! ExifTool is installed and will restore dates & GPS.';
-  } else {
-    dotExif.className = 'dot';
-    descExif.textContent = 'Place exiftool.exe inside ' + d.work_dir + '\\\\tools\\\\ (or check "Skip ExifTool").';
-  }
-
-  const dotTakeout = document.getElementById('dotTakeout');
-  const descTakeout = document.getElementById('descTakeout');
-  if (d.takeout_zip_count > 0) {
-    dotTakeout.className = 'dot ok';
-    const gb = (d.takeout_zip_bytes / (1024 * 1024 * 1024)).toFixed(2);
-    const names = (d.takeout_zip_names || []).join(', ');
-    descTakeout.textContent = 'Ready! Found ' + d.takeout_zip_count + ' .zip file(s) (' + gb + ' GB)' + (names ? ': ' + names : '.');
-  } else {
-    dotTakeout.className = 'dot';
-    descTakeout.textContent = 'Export Google Photos (50 GB zips) and put them in ' + d.work_dir + '\\\\takeout\\\\ (or directly in work folder).';
-  }
-
-  const allChecksOk = (d.exiftool_found || document.getElementById('noExif').checked) && d.takeout_zip_count > 0 && document.getElementById('dotNas').classList.contains('ok');
-  document.getElementById('readyAllPill').style.display = allChecksOk ? 'inline-block' : 'none';
-
-  const total = d.counts.total || 0;
-  const uniqueExpected = Math.max(0, total - d.counts.duplicate_skipped);
-  const stagedDone = d.counts.staged + d.counts.duplicate_skipped;
-  const allPassed = total > 0 && d.counts.verified === uniqueExpected && d.counts.verify_failed === 0 && !d.running;
-
-  const setStage = (num, state, badge, meta) => {
-    const el = document.getElementById('st' + num);
-    el.className = 'stage-card' + (state ? ' ' + state : '');
-    document.getElementById('st' + num + 'Badge').textContent = badge;
-    document.getElementById('st' + num + 'Meta').textContent = meta;
-  };
-
-  let pct = 0;
-  let phaseText = d.running ? 'Stage 1/4: Extracting & Scanning Takeout...' : 'Ready';
-  let activeStageNum = 1;
-  let activeDone = 0;
-  let activeLeft = 0;
-
-  if (allPassed) {
-    pct = 100;
-    phaseText = 'Completed & 100% Verified!';
-    setStage(1, 'done', 'Done', total.toLocaleString() + ' scanned');
-    setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged');
-    setStage(3, 'done', 'Done', d.counts.transferred.toLocaleString() + ' transferred');
-    setStage(4, 'done', 'Done', d.counts.verified.toLocaleString() + ' verified');
-  } else if (total > 0) {
-    const uDenom = Math.max(1, uniqueExpected);
-    const stageRatio = Math.min(1, stagedDone / total);
-    const transRatio = Math.min(1, d.counts.transferred / uDenom);
-    const verRatio = Math.min(1, d.counts.verified / uDenom);
-    pct = Math.round((0.10 + stageRatio * 0.40 + transRatio * 0.30 + verRatio * 0.20) * 100);
-
-    const stageLeft = Math.max(0, total - stagedDone);
-    const transLeft = Math.max(0, uniqueExpected - d.counts.transferred);
-    const verLeft = Math.max(0, uniqueExpected - d.counts.verified);
-
-    setStage(1, 'done', 'Done', total.toLocaleString() + ' files found');
-
-    if (d.counts.verified > 0 || (uniqueExpected > 0 && d.counts.transferred >= uniqueExpected)) {
-      activeStageNum = 4; activeDone = d.counts.verified; activeLeft = verLeft;
-      phaseText = 'Stage 4/4: Verifying SHA-256 on NAS — ' + verLeft.toLocaleString() + ' left';
-      setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged');
-      setStage(3, 'done', 'Done', d.counts.transferred.toLocaleString() + ' transferred');
-      setStage(4, 'active', Math.round(verRatio * 100) + '%', verLeft.toLocaleString() + ' left');
-    } else if (d.counts.transferred > 0 || stagedDone >= total) {
-      activeStageNum = 3; activeDone = d.counts.transferred; activeLeft = transLeft;
-      phaseText = 'Stage 3/4: Transferring to NAS — ' + transLeft.toLocaleString() + ' left';
-      setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged');
-      setStage(3, 'active', Math.round(transRatio * 100) + '%', transLeft.toLocaleString() + ' left');
-      setStage(4, '', 'Pending', verLeft.toLocaleString() + ' left');
-    } else {
-      activeStageNum = 2; activeDone = stagedDone; activeLeft = stageLeft;
-      phaseText = 'Stage 2/4: Fixing EXIF & Staging — ' + stageLeft.toLocaleString() + ' left';
-      setStage(2, 'active', Math.round(stageRatio * 100) + '%', stageLeft.toLocaleString() + ' left');
-      setStage(3, '', 'Pending', transLeft.toLocaleString() + ' left');
-      setStage(4, '', 'Pending', verLeft.toLocaleString() + ' left');
+    const destInput = document.getElementById('destDir');
+    if (!destInput.value && d.dest_dir) {
+      destInput.value = d.dest_dir;
+      localStorage.setItem('g2s_destDir', d.dest_dir);
     }
-  } else {
-    setStage(1, d.running ? 'active' : '', d.running ? 'Working' : 'Pending', d.running ? 'Unpacking...' : '0 files');
-    setStage(2, '', 'Pending', 'Waiting');
-    setStage(3, '', 'Pending', 'Waiting');
-    setStage(4, '', 'Pending', 'Waiting');
-  }
+    if (d.nas_connected) {
+      document.getElementById('dotNas').className = 'dot ok';
+    }
 
-  let etaStr = '';
-  if (d.running && activeLeft > 0) {
-    const now = Date.now();
-    if (!rateBaseline || rateBaseline.stage !== activeStageNum || activeDone < rateBaseline.count) {
-      rateBaseline = { time: now, count: activeDone, stage: activeStageNum };
+    document.getElementById('subWorkDir').textContent = d.work_dir;
+
+    const dotExif = document.getElementById('dotExif');
+    const descExif = document.getElementById('descExif');
+    if (d.exiftool_found) {
+      dotExif.className = 'dot ok';
+      descExif.textContent = 'Ready! ExifTool is installed and will restore dates & GPS.';
     } else {
-      const elapsedSec = (now - rateBaseline.time) / 1000;
-      const delta = activeDone - rateBaseline.count;
-      if (elapsedSec >= 3 && delta > 0) {
-        const rate = delta / elapsedSec;
-        etaStr = ' · ' + rate.toFixed(1) + ' files/s · ' + formatEta(activeLeft / rate);
+      dotExif.className = 'dot';
+      descExif.textContent = 'Place exiftool.exe inside ' + d.work_dir + '\\\\tools\\\\ (or check "Skip ExifTool").';
+    }
+
+    const dotTakeout = document.getElementById('dotTakeout');
+    const descTakeout = document.getElementById('descTakeout');
+    if (d.takeout_zip_count > 0) {
+      dotTakeout.className = 'dot ok';
+      const gb = (d.takeout_zip_bytes / (1024 * 1024 * 1024)).toFixed(2);
+      const names = (d.takeout_zip_names || []).join(', ');
+      descTakeout.textContent = 'Ready! Found ' + d.takeout_zip_count + ' .zip file(s) (' + gb + ' GB)' + (names ? ': ' + names : '.');
+    } else {
+      dotTakeout.className = 'dot';
+      descTakeout.textContent = 'Export Google Photos (50 GB zips) and put them in ' + d.work_dir + '\\\\takeout\\\\ (or directly in work folder).';
+    }
+
+    const allChecksOk = (d.exiftool_found || document.getElementById('noExif').checked) && d.takeout_zip_count > 0 && document.getElementById('dotNas').classList.contains('ok');
+    document.getElementById('readyAllPill').style.display = allChecksOk ? 'inline-block' : 'none';
+    if (allChecksOk && d.running && !userToggledSetup) {
+      toggleSetup(false);
+    }
+
+    const total = d.counts.total || 0;
+    const uniqueExpected = Math.max(0, total - d.counts.duplicate_skipped);
+    const stagedDone = d.counts.staged + d.counts.duplicate_skipped;
+    const allPassed = total > 0 && d.counts.verified === uniqueExpected && d.counts.verify_failed === 0 && !d.running;
+
+    const setStage = (num, state, badge, meta, barPct) => {
+      const el = document.getElementById('st' + num);
+      el.className = 'stage-card' + (state ? ' ' + state : '');
+      document.getElementById('st' + num + 'Badge').textContent = badge;
+      document.getElementById('st' + num + 'Meta').textContent = meta;
+      const bar = document.getElementById('st' + num + 'Bar');
+      if (bar) bar.style.width = (state === 'done' ? 100 : (barPct || 0)) + '%';
+    };
+
+    let pct = 0;
+    let phaseText = d.running ? 'Stage 1/4: Extracting & Scanning Takeout...' : 'Ready';
+    let activeStageNum = 1;
+    let activeDone = 0;
+    let activeLeft = 0;
+
+    if (allPassed) {
+      pct = 100;
+      phaseText = 'Completed & 100% Verified!';
+      setStage(1, 'done', 'Done', total.toLocaleString() + ' scanned', 100);
+      setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged', 100);
+      setStage(3, 'done', 'Done', d.counts.transferred.toLocaleString() + ' transferred', 100);
+      setStage(4, 'done', 'Done', d.counts.verified.toLocaleString() + ' verified', 100);
+    } else if (total > 0) {
+      const uDenom = Math.max(1, uniqueExpected);
+      const stageRatio = Math.min(1, stagedDone / total);
+      const transRatio = Math.min(1, d.counts.transferred / uDenom);
+      const verRatio = Math.min(1, d.counts.verified / uDenom);
+      pct = Math.round((0.10 + stageRatio * 0.40 + transRatio * 0.30 + verRatio * 0.20) * 100);
+
+      const stageLeft = Math.max(0, total - stagedDone);
+      const transLeft = Math.max(0, uniqueExpected - d.counts.transferred);
+      const verLeft = Math.max(0, uniqueExpected - d.counts.verified);
+
+      setStage(1, 'done', 'Done', total.toLocaleString() + ' files found', 100);
+
+      if (d.counts.verified > 0 || (uniqueExpected > 0 && d.counts.transferred >= uniqueExpected)) {
+        activeStageNum = 4; activeDone = d.counts.verified; activeLeft = verLeft;
+        const p4 = Math.round(verRatio * 100);
+        phaseText = 'Stage 4/4: Verifying SHA-256 on NAS — ' + verLeft.toLocaleString() + ' left';
+        setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged', 100);
+        setStage(3, 'done', 'Done', d.counts.transferred.toLocaleString() + ' transferred', 100);
+        setStage(4, 'active', p4 + '%', verLeft.toLocaleString() + ' left', p4);
+      } else if (d.counts.transferred > 0 || stagedDone >= total) {
+        activeStageNum = 3; activeDone = d.counts.transferred; activeLeft = transLeft;
+        const p3 = Math.round(transRatio * 100);
+        phaseText = 'Stage 3/4: Transferring to NAS — ' + transLeft.toLocaleString() + ' left';
+        setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged', 100);
+        setStage(3, 'active', p3 + '%', transLeft.toLocaleString() + ' left', p3);
+        setStage(4, '', 'Pending', verLeft.toLocaleString() + ' left', 0);
+      } else {
+        activeStageNum = 2; activeDone = stagedDone; activeLeft = stageLeft;
+        const p2 = Math.round(stageRatio * 100);
+        phaseText = 'Stage 2/4: Fixing EXIF & Staging — ' + stageLeft.toLocaleString() + ' left';
+        setStage(2, 'active', p2 + '%', stageLeft.toLocaleString() + ' left', p2);
+        setStage(3, '', 'Pending', transLeft.toLocaleString() + ' left', 0);
+        setStage(4, '', 'Pending', verLeft.toLocaleString() + ' left', 0);
       }
+    } else {
+      setStage(1, d.running ? 'active' : '', d.running ? 'Working' : 'Pending', d.running ? 'Unpacking...' : '0 files', d.running ? 25 : 0);
+      setStage(2, '', 'Pending', 'Waiting', 0);
+      setStage(3, '', 'Pending', 'Waiting', 0);
+      setStage(4, '', 'Pending', 'Waiting', 0);
     }
-  } else if (!d.running) {
-    rateBaseline = null;
+
+    let etaStr = '';
+    if (d.running) {
+      const now = Date.now();
+      if (!runStartedAt) runStartedAt = now;
+      const runElapsed = formatDuration((now - runStartedAt) / 1000);
+      etaStr = ' · Elapsed ' + runElapsed;
+      if (activeLeft > 0) {
+        if (!rateBaseline || rateBaseline.stage !== activeStageNum || activeDone < rateBaseline.count) {
+          rateBaseline = { time: now, count: activeDone, stage: activeStageNum };
+        } else {
+          const elapsedSec = (now - rateBaseline.time) / 1000;
+          const delta = activeDone - rateBaseline.count;
+          if (elapsedSec >= 3 && delta > 0) {
+            const rate = delta / elapsedSec;
+            etaStr += ' · ' + rate.toFixed(1) + ' files/s · ' + formatEta(activeLeft / rate);
+          }
+        }
+      }
+    } else {
+      rateBaseline = null;
+      runStartedAt = null;
+    }
+
+    document.getElementById('barFill').style.width = pct + '%';
+    document.getElementById('phaseText').textContent = phaseText;
+    document.getElementById('phasePct').textContent = pct + '% overall' + etaStr;
+    document.getElementById('verifiedBanner').style.display = allPassed ? 'block' : 'none';
+    document.getElementById('cleanupBtn').style.display = allPassed ? 'inline-flex' : 'none';
+    const freeGb = (d.work_free_bytes / (1024 * 1024 * 1024)).toFixed(1);
+    document.getElementById('spaceInfo').textContent = 'Free space on work drive: ' + freeGb + ' GB';
+
+    const pill = document.getElementById('topStatusPill');
+    const pillText = document.getElementById('topStatusText');
+    if (d.running) {
+      pill.className = 'status-pill working';
+      pillText.textContent = 'Working (Stage ' + activeStageNum + '/4)';
+    } else if (allPassed) {
+      pill.className = 'status-pill done';
+      pillText.textContent = '100% Verified';
+    } else {
+      pill.className = 'status-pill';
+      pillText.textContent = 'Idle';
+    }
+
+    const startBtn = document.getElementById('startBtn');
+    if (d.running) {
+      startBtn.textContent = 'Migration Running...';
+    } else if (allPassed) {
+      startBtn.textContent = 'Migration Complete (100% Verified)';
+    } else if (total > 0 && (stagedDone > 0 || d.counts.transferred > 0)) {
+      startBtn.textContent = 'Resume Migration & Verify 100%';
+    } else {
+      startBtn.textContent = 'Start Migration & Verify 100%';
+    }
+
+    document.getElementById('runState').textContent = d.running ? '(Working...)' : '(Idle)';
+    document.querySelectorAll('button:not(.btn-close):not(#fsModal button):not(#toggleSetupBtn):not(#copyLogBtn)').forEach(b => b.disabled = d.running);
+    document.getElementById('reportLink').style.display = d.report_exists ? 'inline-flex' : 'none';
+
+    const logBox = document.getElementById('logs');
+    const wasNearBottom = (logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight) < 40;
+    logBox.innerHTML = '';
+    (d.logs || []).forEach(line => {
+      const div = document.createElement('div');
+      let cls = 'log-line';
+      if (line.includes('ERROR:')) cls += ' err';
+      else if (line.includes('Warning:')) cls += ' warn';
+      else if (line.includes('finished:') || line.includes('100%') || line.includes('Connected!')) cls += ' ok';
+      div.className = cls;
+      div.textContent = line;
+      logBox.appendChild(div);
+    });
+    if (wasNearBottom) {
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+  } finally {
+    scheduleNextRefresh(isRunning);
   }
-
-  document.getElementById('barFill').style.width = pct + '%';
-  document.getElementById('phaseText').textContent = phaseText;
-  document.getElementById('phasePct').textContent = pct + '% overall' + etaStr;
-  document.getElementById('verifiedBanner').style.display = allPassed ? 'block' : 'none';
-  document.getElementById('cleanupBtn').style.display = allPassed ? 'inline-flex' : 'none';
-  const freeGb = (d.work_free_bytes / (1024 * 1024 * 1024)).toFixed(1);
-  document.getElementById('spaceInfo').textContent = 'Free space on work drive: ' + freeGb + ' GB';
-
-  const pill = document.getElementById('topStatusPill');
-  const pillText = document.getElementById('topStatusText');
-  if (d.running) {
-    pill.className = 'status-pill working';
-    pillText.textContent = 'Working (Stage ' + activeStageNum + '/4)';
-  } else if (allPassed) {
-    pill.className = 'status-pill done';
-    pillText.textContent = '100% Verified';
-  } else {
-    pill.className = 'status-pill';
-    pillText.textContent = 'Idle';
-  }
-
-  const startBtn = document.getElementById('startBtn');
-  if (d.running) {
-    startBtn.textContent = 'Migration Running...';
-  } else if (allPassed) {
-    startBtn.textContent = 'Migration Complete (100% Verified)';
-  } else if (total > 0 && (stagedDone > 0 || d.counts.transferred > 0)) {
-    startBtn.textContent = 'Resume Migration & Verify 100%';
-  } else {
-    startBtn.textContent = 'Start Migration & Verify 100%';
-  }
-
-  document.getElementById('runState').textContent = d.running ? '(Working...)' : '(Idle)';
-  document.querySelectorAll('button:not(.btn-close):not(#fsModal button):not(#toggleSetupBtn):not(#copyLogBtn)').forEach(b => b.disabled = d.running);
-  document.getElementById('reportLink').style.display = d.report_exists ? 'inline-flex' : 'none';
-
-  const pre = document.getElementById('logs');
-  pre.textContent = (d.logs || []).join('\\n');
-  pre.scrollTop = pre.scrollHeight;
 }
 
 async function applyWorkDir(newVal) {
@@ -666,7 +749,7 @@ async function discoverNas() {
   box.innerHTML = '';
   d.targets.forEach(t => {
     const btn = document.createElement('button');
-    btn.className = 'secondary';
+    btn.className = 'chip-btn';
     btn.textContent = t.label;
     btn.onclick = () => { document.getElementById('destDir').value = t.path; testNas(); };
     box.appendChild(btn);
@@ -731,16 +814,17 @@ async function nasLogin() {
       box.innerHTML = '';
       d.shares.forEach(s => {
         const btn = document.createElement('button');
-        btn.className = 'secondary';
+        btn.className = 'chip-btn';
         const bs = String.fromCharCode(92);
         const targetPath = s.toLowerCase() === 'home'
           ? bs + bs + host + bs + 'home' + bs + 'Photos' + bs + 'GooglePhotos'
           : bs + bs + host + bs + s + bs + 'GooglePhotos';
-        btn.textContent = 'Share: ' + bs + bs + host + bs + s;
+        btn.textContent = bs + bs + host + bs + s;
         btn.onclick = () => { document.getElementById('destDir').value = targetPath; testNas(); };
         box.appendChild(btn);
       });
     }
+    showToast('Signed in to ' + host);
     testNas();
   }
 }
@@ -772,10 +856,20 @@ async function cleanupTemp() {
 }
 
 async function runAction(action) {
+  const destVal = document.getElementById('destDir').value.trim();
+  if ((action === 'run' || action === 'transfer') && !destVal) {
+    const destEl = document.getElementById('destDir');
+    const msgEl = document.getElementById('nasMsg');
+    msgEl.textContent = 'Please enter or select your Synology NAS destination first.';
+    msgEl.style.color = '#f59e0b';
+    destEl.focus();
+    showToast('Select your Synology NAS destination first');
+    return;
+  }
   const payload = {
     action,
     work_dir: document.getElementById('workDir').value,
-    dest: document.getElementById('destDir').value,
+    dest: destVal,
     no_exiftool: document.getElementById('noExif').checked
   };
   await fetch('/api/action', {
@@ -783,8 +877,15 @@ async function runAction(action) {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload)
   });
+  showToast('Started: ' + action.toUpperCase());
   refresh();
 }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.getElementById('fsModal').classList.contains('open')) {
+    closeFsModal();
+  }
+});
 
 const savedDest = localStorage.getItem('g2s_destDir');
 if (savedDest && !document.getElementById('destDir').value) {
@@ -792,7 +893,6 @@ if (savedDest && !document.getElementById('destDir').value) {
   testNas();
 }
 refresh();
-setInterval(refresh, 1500);
 </script>
 </body>
 </html>
