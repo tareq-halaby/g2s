@@ -13,25 +13,38 @@ from typing import Any
 from g2s.config import WorkLayout
 
 
+def _ensure_non_interactive_exiftool(exe: Path) -> Path:
+    """Copy exiftool(-k).exe to exiftool.exe so Windows never pauses for a keypress."""
+    if "(-k)" in exe.name:
+        target = exe.with_name(exe.name.replace("(-k)", ""))
+        if not target.is_file():
+            try:
+                shutil.copy2(exe, target)
+            except OSError:
+                return exe
+        return target
+    return exe
+
+
 def find_exiftool(layout: WorkLayout) -> Path | None:
     """Locate exiftool in tools_dir, subdirectories, work_dir, system PATH, or Windows paths."""
     # 1. Direct candidate check in tools_dir
     for name in ("exiftool.exe", "exiftool(-k).exe", "exiftool"):
         candidate = layout.tools_dir / name
         if candidate.is_file():
-            return candidate
+            return _ensure_non_interactive_exiftool(candidate)
 
     # 2. Check subdirectories of tools_dir (e.g. tools/exiftool-13.64_64/exiftool(-k).exe)
     if layout.tools_dir.is_dir():
         for candidate in sorted(layout.tools_dir.rglob("exiftool*.exe")):
             if candidate.is_file():
-                return candidate
+                return _ensure_non_interactive_exiftool(candidate)
 
     # 3. Check directly in work_dir
     for name in ("exiftool.exe", "exiftool(-k).exe", "exiftool"):
         candidate = layout.work_dir / name
         if candidate.is_file():
-            return candidate
+            return _ensure_non_interactive_exiftool(candidate)
 
     # 4. Check if an exiftool*.zip is present in tools_dir or work_dir, and auto-extract it
     for search_dir in (layout.tools_dir, layout.work_dir):
@@ -43,7 +56,7 @@ def find_exiftool(layout: WorkLayout) -> Path | None:
                         zf.extractall(layout.tools_dir)
                     for candidate in sorted(layout.tools_dir.rglob("exiftool*.exe")):
                         if candidate.is_file():
-                            return candidate
+                            return _ensure_non_interactive_exiftool(candidate)
                 except Exception:
                     pass
 
@@ -83,7 +96,7 @@ class ExifToolRunner:
             [str(self.exiftool_path), "-stay_open", "True", "-@", "-"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
             errors="replace",

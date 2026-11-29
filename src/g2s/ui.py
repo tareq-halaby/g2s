@@ -193,7 +193,11 @@ _HTML_PAGE = """<!DOCTYPE html>
       <div class="stat"><span>Failed</span><strong id="cFail" style="color:var(--err)">0</strong></div>
     </div>
 
-    <div class="bar-bg"><div id="barFill" class="bar-fill"></div></div>
+    <div id="progressLabel" style="display:flex; justify-content:space-between; font-size:0.84rem; color:var(--muted); margin:0.9rem 0 0.35rem;">
+      <span id="phaseText">Idle</span>
+      <span id="phasePct">0%</span>
+    </div>
+    <div class="bar-bg" style="margin-top:0;"><div id="barFill" class="bar-fill"></div></div>
 
     <div class="actions">
       <button class="primary" onclick="runAction('run')">Start Migration &amp; Verify 100%</button>
@@ -276,6 +280,15 @@ async function refresh() {
   document.getElementById('cVer').textContent = d.counts.verified;
   document.getElementById('cFail').textContent = d.counts.verify_failed;
 
+  const destInput = document.getElementById('destDir');
+  if (!destInput.value && d.dest_dir) {
+    destInput.value = d.dest_dir;
+    localStorage.setItem('g2s_destDir', d.dest_dir);
+  }
+  if (d.nas_connected) {
+    document.getElementById('dotNas').className = 'dot ok';
+  }
+
   document.getElementById('subWorkDir').textContent = d.work_dir;
 
   const dotExif = document.getElementById('dotExif');
@@ -300,11 +313,36 @@ async function refresh() {
     descTakeout.textContent = 'Export Google Photos (50 GB zips) and put them in ' + d.work_dir + '\\\\takeout\\\\ (or directly in work folder).';
   }
 
-  const uniqueExpected = Math.max(0, d.counts.total - d.counts.duplicate_skipped);
-  const pct = uniqueExpected > 0 ? Math.round((d.counts.verified / uniqueExpected) * 100) : 0;
-  document.getElementById('barFill').style.width = pct + '%';
+  const total = d.counts.total || 0;
+  const uniqueExpected = Math.max(0, total - d.counts.duplicate_skipped);
+  const stagedDone = d.counts.staged + d.counts.duplicate_skipped;
+  const allPassed = total > 0 && d.counts.verified === uniqueExpected && d.counts.verify_failed === 0 && !d.running;
 
-  const allPassed = d.counts.total > 0 && d.counts.verified === uniqueExpected && d.counts.verify_failed === 0 && !d.running;
+  let pct = 0;
+  let phaseText = d.running ? 'Step 1/4: Extracting & Scanning Takeout...' : 'Ready';
+  if (allPassed) {
+    pct = 100;
+    phaseText = 'Completed & 100% Verified!';
+  } else if (total > 0) {
+    const uDenom = Math.max(1, uniqueExpected);
+    const stageRatio = Math.min(1, stagedDone / total);
+    const transRatio = Math.min(1, d.counts.transferred / uDenom);
+    const verRatio = Math.min(1, d.counts.verified / uDenom);
+    pct = Math.round((0.10 + stageRatio * 0.40 + transRatio * 0.30 + verRatio * 0.20) * 100);
+
+    if (d.counts.verified > 0 || (uniqueExpected > 0 && d.counts.transferred >= uniqueExpected)) {
+      phaseText = 'Step 4/4: Verifying SHA-256 on NAS (' + d.counts.verified + ' / ' + uniqueExpected + ')';
+    } else if (d.counts.transferred > 0 || stagedDone >= total) {
+      phaseText = 'Step 3/4: Transferring to NAS (' + d.counts.transferred + ' / ' + uniqueExpected + ')';
+    } else if (stagedDone > 0 || d.counts.scanned < total) {
+      phaseText = 'Step 2/4: Fixing EXIF & Staging (' + stagedDone + ' / ' + total + ' — ' + Math.round(stageRatio * 100) + '%)';
+    } else {
+      phaseText = 'Step 1/4: Scanned ' + total + ' media files';
+    }
+  }
+  document.getElementById('barFill').style.width = pct + '%';
+  document.getElementById('phaseText').textContent = phaseText;
+  document.getElementById('phasePct').textContent = pct + '% overall';
   document.getElementById('verifiedBanner').style.display = allPassed ? 'block' : 'none';
   document.getElementById('cleanupBtn').style.display = allPassed ? 'inline-flex' : 'none';
   const freeGb = (d.work_free_bytes / (1024 * 1024 * 1024)).toFixed(1);
@@ -481,6 +519,7 @@ async function testNas() {
   if (d.normalized_path) {
     document.getElementById('destDir').value = d.normalized_path;
   }
+  localStorage.setItem('g2s_destDir', document.getElementById('destDir').value);
   document.getElementById('dotNas').className = d.ok ? 'dot ok' : 'dot';
   msgEl.textContent = d.message;
   msgEl.style.color = d.ok ? '#22c55e' : '#f59e0b';
@@ -576,6 +615,11 @@ async function runAction(action) {
   refresh();
 }
 
+const savedDest = localStorage.getItem('g2s_destDir');
+if (savedDest && !document.getElementById('destDir').value) {
+  document.getElementById('destDir').value = savedDest;
+  testNas();
+}
 refresh();
 setInterval(refresh, 1500);
 </script>
@@ -587,6 +631,8 @@ setInterval(refresh, 1500);
 class _UIState:
     def __init__(self, work_dir: Path | None = None) -> None:
         self.work_dir = Path(work_dir) if work_dir is not None else get_default_work_dir()
+        self.dest_dir: str = ""
+        self.nas_connected: bool = False
         self.lock = threading.Lock()
         self.running = False
         self.logs: list[str] = [
@@ -896,6 +942,8 @@ def create_ui_server(
                 with state.lock:
                     logs = list(state.logs)
                     running = state.running
+                    dest_dir = state.dest_dir
+                    nas_connected = state.nas_connected
 
                 try:
                     free_bytes = shutil.disk_usage(active_layout.work_dir).free
@@ -906,6 +954,8 @@ def create_ui_server(
                     HTTPStatus.OK,
                     {
                         "work_dir": str(active_layout.work_dir),
+                        "dest_dir": dest_dir,
+                        "nas_connected": nas_connected,
                         "work_free_bytes": free_bytes,
                         "counts": db.summary_counts(),
                         "exiftool_found": find_exiftool(active_layout) is not None,
@@ -994,9 +1044,14 @@ def create_ui_server(
                 payload = self._read_json()
                 norm = normalize_nas_input(payload.get("dest") or "")
                 if norm["kind"] in ("empty", "quickconnect"):
+                    with state.lock:
+                        state.nas_connected = False
                     self._send_json(HTTPStatus.OK, {"ok": False, "message": norm["message"]})
                     return
                 ok, msg, needs_auth, host = _test_nas_writable(Path(norm["path"]))
+                with state.lock:
+                    state.dest_dir = norm["path"]
+                    state.nas_connected = ok
                 self._send_json(
                     HTTPStatus.OK,
                     {
@@ -1082,6 +1137,8 @@ def create_ui_server(
                 if state.running:
                     self._send_json(HTTPStatus.CONFLICT, {"error": "Already running"})
                     return
+                if payload.get("dest"):
+                    state.dest_dir = str(payload.get("dest")).strip()
                 state.running = True
             threading.Thread(target=_run_worker, args=(payload,), daemon=True).start()
             self._send_json(HTTPStatus.ACCEPTED, {"started": True})
