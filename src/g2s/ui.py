@@ -70,6 +70,15 @@ _HTML_PAGE = """<!DOCTYPE html>
   .stat strong { font-size: 1.35rem; }
   .bar-bg { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; margin: 1rem 0 0.75rem; border: 1px solid var(--border); }
   .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.3s ease; }
+  .stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.6rem; margin-top: 0.9rem; }
+  @media (max-width: 680px) { .stages { grid-template-columns: repeat(2, 1fr); } }
+  .stage-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem 0.75rem; transition: border-color 0.2s, background 0.2s; }
+  .stage-card.active { border-color: var(--accent); background: rgba(56,189,248,0.08); }
+  .stage-card.done { border-color: rgba(34,197,94,0.5); background: rgba(34,197,94,0.07); }
+  .stage-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; font-weight: 600; color: var(--muted); margin-bottom: 0.2rem; }
+  .stage-card.active .stage-head { color: var(--accent); }
+  .stage-card.done .stage-head { color: var(--ok); }
+  .stage-meta { font-size: 0.75rem; color: var(--muted); }
   .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
   button, a.btn { padding: 0.6rem 1rem; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; text-decoration: none; font-size: 0.88rem; display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
   button.primary { background: var(--accent); color: #082f49; padding: 0.75rem 1.35rem; font-size: 0.95rem; }
@@ -191,6 +200,25 @@ _HTML_PAGE = """<!DOCTYPE html>
       <div class="stat"><span>Transferred</span><strong id="cTrans">0</strong></div>
       <div class="stat"><span>Verified 100%</span><strong id="cVer" style="color:var(--ok)">0</strong></div>
       <div class="stat"><span>Failed</span><strong id="cFail" style="color:var(--err)">0</strong></div>
+    </div>
+
+    <div class="stages">
+      <div id="st1" class="stage-card">
+        <div class="stage-head"><span>1. Scan Takeout</span><span id="st1Badge">Pending</span></div>
+        <div id="st1Meta" class="stage-meta">0 files</div>
+      </div>
+      <div id="st2" class="stage-card">
+        <div class="stage-head"><span>2. Fix EXIF &amp; Stage</span><span id="st2Badge">Pending</span></div>
+        <div id="st2Meta" class="stage-meta">Waiting</div>
+      </div>
+      <div id="st3" class="stage-card">
+        <div class="stage-head"><span>3. Transfer to NAS</span><span id="st3Badge">Pending</span></div>
+        <div id="st3Meta" class="stage-meta">Waiting</div>
+      </div>
+      <div id="st4" class="stage-card">
+        <div class="stage-head"><span>4. Verify 100%</span><span id="st4Badge">Pending</span></div>
+        <div id="st4Meta" class="stage-meta">Waiting</div>
+      </div>
     </div>
 
     <div id="progressLabel" style="display:flex; justify-content:space-between; font-size:0.84rem; color:var(--muted); margin:0.9rem 0 0.35rem;">
@@ -318,11 +346,22 @@ async function refresh() {
   const stagedDone = d.counts.staged + d.counts.duplicate_skipped;
   const allPassed = total > 0 && d.counts.verified === uniqueExpected && d.counts.verify_failed === 0 && !d.running;
 
+  const setStage = (num, state, badge, meta) => {
+    const el = document.getElementById('st' + num);
+    el.className = 'stage-card' + (state ? ' ' + state : '');
+    document.getElementById('st' + num + 'Badge').textContent = badge;
+    document.getElementById('st' + num + 'Meta').textContent = meta;
+  };
+
   let pct = 0;
-  let phaseText = d.running ? 'Step 1/4: Extracting & Scanning Takeout...' : 'Ready';
+  let phaseText = d.running ? 'Stage 1/4: Extracting & Scanning Takeout...' : 'Ready';
   if (allPassed) {
     pct = 100;
     phaseText = 'Completed & 100% Verified!';
+    setStage(1, 'done', 'Done', total.toLocaleString() + ' scanned');
+    setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged');
+    setStage(3, 'done', 'Done', d.counts.transferred.toLocaleString() + ' transferred');
+    setStage(4, 'done', 'Done', d.counts.verified.toLocaleString() + ' verified');
   } else if (total > 0) {
     const uDenom = Math.max(1, uniqueExpected);
     const stageRatio = Math.min(1, stagedDone / total);
@@ -330,15 +369,33 @@ async function refresh() {
     const verRatio = Math.min(1, d.counts.verified / uDenom);
     pct = Math.round((0.10 + stageRatio * 0.40 + transRatio * 0.30 + verRatio * 0.20) * 100);
 
+    const stageLeft = Math.max(0, total - stagedDone);
+    const transLeft = Math.max(0, uniqueExpected - d.counts.transferred);
+    const verLeft = Math.max(0, uniqueExpected - d.counts.verified);
+
+    setStage(1, 'done', 'Done', total.toLocaleString() + ' files found');
+
     if (d.counts.verified > 0 || (uniqueExpected > 0 && d.counts.transferred >= uniqueExpected)) {
-      phaseText = 'Step 4/4: Verifying SHA-256 on NAS (' + d.counts.verified + ' / ' + uniqueExpected + ')';
+      phaseText = 'Stage 4/4: Verifying SHA-256 on NAS — ' + verLeft.toLocaleString() + ' left';
+      setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged');
+      setStage(3, 'done', 'Done', d.counts.transferred.toLocaleString() + ' transferred');
+      setStage(4, 'active', Math.round(verRatio * 100) + '%', verLeft.toLocaleString() + ' left');
     } else if (d.counts.transferred > 0 || stagedDone >= total) {
-      phaseText = 'Step 3/4: Transferring to NAS (' + d.counts.transferred + ' / ' + uniqueExpected + ')';
-    } else if (stagedDone > 0 || d.counts.scanned < total) {
-      phaseText = 'Step 2/4: Fixing EXIF & Staging (' + stagedDone + ' / ' + total + ' — ' + Math.round(stageRatio * 100) + '%)';
+      phaseText = 'Stage 3/4: Transferring to NAS — ' + transLeft.toLocaleString() + ' left';
+      setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged');
+      setStage(3, 'active', Math.round(transRatio * 100) + '%', transLeft.toLocaleString() + ' left');
+      setStage(4, '', 'Pending', verLeft.toLocaleString() + ' left');
     } else {
-      phaseText = 'Step 1/4: Scanned ' + total + ' media files';
+      phaseText = 'Stage 2/4: Fixing EXIF & Staging — ' + stageLeft.toLocaleString() + ' left';
+      setStage(2, 'active', Math.round(stageRatio * 100) + '%', stageLeft.toLocaleString() + ' left');
+      setStage(3, '', 'Pending', transLeft.toLocaleString() + ' left');
+      setStage(4, '', 'Pending', verLeft.toLocaleString() + ' left');
     }
+  } else {
+    setStage(1, d.running ? 'active' : '', d.running ? 'Working' : 'Pending', d.running ? 'Unpacking...' : '0 files');
+    setStage(2, '', 'Pending', 'Waiting');
+    setStage(3, '', 'Pending', 'Waiting');
+    setStage(4, '', 'Pending', 'Waiting');
   }
   document.getElementById('barFill').style.width = pct + '%';
   document.getElementById('phaseText').textContent = phaseText;
