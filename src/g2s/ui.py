@@ -410,7 +410,7 @@ function toggleSetup(forceState) {
 }
 
 async function copyLogs() {
-  const text = Array.from(document.querySelectorAll('#logs .log-line')).map(n => n.textContent).join('\n');
+  const text = Array.from(document.querySelectorAll('#logs .log-line')).map(n => n.textContent).join('\\n');
   try {
     await navigator.clipboard.writeText(text);
     const btn = document.getElementById('copyLogBtn');
