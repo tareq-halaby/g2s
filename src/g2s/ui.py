@@ -41,64 +41,82 @@ _HTML_PAGE = """<!DOCTYPE html>
 <title>G2S — Google Photos to Synology</title>
 <style>
   :root {
-    --bg: #0b1120; --card: #131c31; --panel: #0f172a; --border: #23304c;
-    --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8;
+    --bg: #070c18; --card: #111a2e; --panel: #0b1222; --border: #1e2d4a;
+    --text: #f1f5f9; --muted: #94a3b8; --accent: #38bdf8; --accent-glow: rgba(56,189,248,0.18);
     --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
   }
   * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 2rem 1rem; line-height: 1.45; }
-  .wrap { max-width: 860px; margin: 0 auto; }
-  h1 { margin: 0 0 0.25rem; font-size: 1.7rem; letter-spacing: -0.02em; }
-  .sub { color: var(--muted); margin-bottom: 1.5rem; font-size: 0.95rem; }
-  .card { background: var(--card); border-radius: 14px; padding: 1.25rem 1.4rem; margin-bottom: 1rem; border: 1px solid var(--border); }
-  .card h2 { margin: 0 0 0.85rem; font-size: 1.05rem; font-weight: 600; }
-  .step { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.8rem 0.9rem; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 0.65rem; flex-wrap: wrap; }
+  body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: radial-gradient(circle at top center, #111d36 0%, var(--bg) 55%); color: var(--text); margin: 0; padding: 1.75rem 1rem 3rem; line-height: 1.45; min-height: 100vh; }
+  .wrap { max-width: 920px; margin: 0 auto; }
+  .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.35rem; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 0.75rem; }
+  .brand-badge { width: 40px; height: 40px; border-radius: 11px; background: linear-gradient(135deg, #38bdf8, #2563eb); color: #fff; font-weight: 800; font-size: 0.95rem; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 18px rgba(56,189,248,0.25); flex-shrink: 0; }
+  h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); font-size: 0.88rem; margin-top: 0.15rem; }
+  .status-pill { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.38rem 0.85rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: var(--card); border: 1px solid var(--border); color: var(--muted); }
+  .status-pill.working { border-color: var(--accent); color: var(--accent); background: var(--accent-glow); }
+  .status-pill.done { border-color: rgba(34,197,94,0.5); color: var(--ok); background: rgba(34,197,94,0.12); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .status-pill.working .pulse-dot { animation: pulse 1.2s infinite ease-in-out; }
+  .card { background: var(--card); border-radius: 14px; padding: 1.25rem 1.4rem; margin-bottom: 1rem; border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,0.22); }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.85rem; }
+  .card h2 { margin: 0; font-size: 1.02rem; font-weight: 600; display: flex; align-items: center; gap: 0.5rem; }
+  .step { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.8rem 0.95rem; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 0.6rem; flex-wrap: wrap; transition: border-color 0.2s; }
   .step:last-child { margin-bottom: 0; }
   .step-info { flex: 1; min-width: 240px; }
-  .step-title { font-weight: 600; font-size: 0.95rem; display: flex; align-items: center; gap: 0.5rem; }
-  .step-desc { color: var(--muted); font-size: 0.83rem; margin-top: 0.2rem; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--warn); flex-shrink: 0; }
-  .dot.ok { background: var(--ok); }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; margin-top: 0.75rem; }
+  .step-title { font-weight: 600; font-size: 0.92rem; display: flex; align-items: center; gap: 0.5rem; }
+  .step-desc { color: var(--muted); font-size: 0.82rem; margin-top: 0.2rem; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--warn); flex-shrink: 0; box-shadow: 0 0 8px rgba(245,158,11,0.4); }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(34,197,94,0.45); }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; margin-top: 0.85rem; }
   @media (max-width: 680px) { .row { grid-template-columns: 1fr; } }
-  label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 0.3rem; }
+  label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.3rem; font-weight: 500; }
   .input-group { display: flex; gap: 0.45rem; align-items: center; }
-  input[type="text"], input:not([type]) { width: 100%; padding: 0.55rem 0.75rem; border-radius: 8px; border: 1px solid #334155; background: var(--panel); color: var(--text); font-family: ui-monospace, monospace; font-size: 0.85rem; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 0.65rem; }
-  .stat { background: var(--panel); padding: 0.7rem 0.8rem; border-radius: 10px; border: 1px solid var(--border); }
-  .stat span { font-size: 0.75rem; color: var(--muted); display: block; }
-  .stat strong { font-size: 1.35rem; }
-  .bar-bg { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; margin: 1rem 0 0.75rem; border: 1px solid var(--border); }
-  .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.3s ease; }
+  input[type="text"], input[type="password"], input:not([type]) { width: 100%; padding: 0.55rem 0.75rem; border-radius: 8px; border: 1px solid #334155; background: var(--panel); color: var(--text); font-family: ui-monospace, monospace; font-size: 0.84rem; transition: border-color 0.15s; }
+  input:focus { outline: none; border-color: var(--accent); }
+  .stats { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.55rem; }
+  @media (max-width: 760px) { .stats { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); } }
+  .stat { background: var(--panel); padding: 0.65rem 0.75rem; border-radius: 10px; border: 1px solid var(--border); }
+  .stat span { font-size: 0.72rem; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; display: block; margin-top: 0.15rem; }
+  .bar-bg { height: 10px; background: var(--panel); border-radius: 999px; overflow: hidden; margin: 0.45rem 0 0.85rem; border: 1px solid var(--border); }
+  .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.35s ease; border-radius: 999px; }
   .stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.6rem; margin-top: 0.9rem; }
   @media (max-width: 680px) { .stages { grid-template-columns: repeat(2, 1fr); } }
-  .stage-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem 0.75rem; transition: border-color 0.2s, background 0.2s; }
-  .stage-card.active { border-color: var(--accent); background: rgba(56,189,248,0.08); }
-  .stage-card.done { border-color: rgba(34,197,94,0.5); background: rgba(34,197,94,0.07); }
-  .stage-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; font-weight: 600; color: var(--muted); margin-bottom: 0.2rem; }
+  .stage-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 0.65rem 0.75rem; transition: border-color 0.2s, background 0.2s; }
+  .stage-card.active { border-color: var(--accent); background: rgba(56,189,248,0.08); box-shadow: 0 0 0 1px rgba(56,189,248,0.15); }
+  .stage-card.done { border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.07); }
+  .stage-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; font-weight: 600; color: var(--muted); margin-bottom: 0.2rem; gap: 0.35rem; }
   .stage-card.active .stage-head { color: var(--accent); }
   .stage-card.done .stage-head { color: var(--ok); }
-  .stage-meta { font-size: 0.75rem; color: var(--muted); }
-  .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
-  button, a.btn { padding: 0.6rem 1rem; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; text-decoration: none; font-size: 0.88rem; display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
-  button.primary { background: var(--accent); color: #082f49; padding: 0.75rem 1.35rem; font-size: 0.95rem; }
-  button.secondary { background: #26344f; color: var(--text); }
-  button.secondary:hover { background: #334568; }
+  .stage-meta { font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: center; }
+  button, a.btn { padding: 0.55rem 0.95rem; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; text-decoration: none; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; transition: background 0.15s, transform 0.1s, opacity 0.15s; }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button.primary { background: linear-gradient(135deg, #38bdf8, #0ea5e9); color: #06253b; padding: 0.72rem 1.35rem; font-size: 0.94rem; box-shadow: 0 4px 14px rgba(56,189,248,0.25); }
+  button.primary:hover:not(:disabled) { filter: brightness(1.06); }
+  button.secondary { background: #22304a; color: var(--text); }
+  button.secondary:hover:not(:disabled) { background: #2d3f60; }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
   a.btn-ok { background: var(--ok); color: #052e16; display: none; }
-  a.btn-link { background: #26344f; color: var(--text); }
+  a.btn-link { background: #22304a; color: var(--text); }
+  a.btn-link:hover { background: #2d3f60; }
   .banner-ok { display: none; background: rgba(34,197,94,0.14); border: 1px solid rgba(34,197,94,0.45); color: #bbf7d0; padding: 0.85rem 1rem; border-radius: 10px; margin-bottom: 0.9rem; font-size: 0.92rem; }
   .nas-msg { font-size: 0.82rem; margin-top: 0.35rem; min-height: 1.1em; }
+  .ready-pill { font-size: 0.76rem; padding: 0.2rem 0.55rem; border-radius: 999px; background: rgba(34,197,94,0.14); color: var(--ok); border: 1px solid rgba(34,197,94,0.35); display: none; }
   details { margin-top: 0.85rem; }
   summary { cursor: pointer; color: var(--muted); font-size: 0.83rem; user-select: none; }
-  pre { background: #020617; padding: 0.8rem; border-radius: 8px; height: 180px; overflow: auto; font-size: 0.8rem; color: #cbd5e1; margin: 0.5rem 0 0; border: 1px solid var(--border); }
+  pre { background: #040812; padding: 0.8rem 0.9rem; border-radius: 8px; height: 190px; overflow: auto; font-size: 0.79rem; color: #cbd5e1; margin: 0.5rem 0 0; border: 1px solid var(--border); line-height: 1.5; }
+  pre::-webkit-scrollbar { width: 8px; height: 8px; }
+  pre::-webkit-scrollbar-thumb { background: #263552; border-radius: 4px; }
 
   /* Modal Dialog */
-  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 1000; align-items: center; justify-content: center; padding: 1rem; }
+  .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(3px); z-index: 1000; align-items: center; justify-content: center; padding: 1rem; }
   .modal-overlay.open { display: flex; }
-  .modal { background: var(--card); border: 1px solid var(--border); border-radius: 14px; width: 100%; max-width: 650px; display: flex; flex-direction: column; max-height: 85vh; box-shadow: 0 20px 40px rgba(0,0,0,0.6); overflow: hidden; }
+  .modal { background: var(--card); border: 1px solid var(--border); border-radius: 14px; width: 100%; max-width: 650px; display: flex; flex-direction: column; max-height: 85vh; box-shadow: 0 20px 45px rgba(0,0,0,0.65); overflow: hidden; }
   .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
-  .modal-head h3 { margin: 0; font-size: 1.1rem; }
+  .modal-head h3 { margin: 0; font-size: 1.08rem; }
   .btn-close { background: transparent; border: none; color: var(--muted); font-size: 1.4rem; cursor: pointer; padding: 0.2rem 0.5rem; line-height: 1; }
   .btn-close:hover { color: var(--text); }
   .modal-body { padding: 1rem 1.25rem; overflow-y: auto; flex: 1; }
@@ -109,17 +127,29 @@ _HTML_PAGE = """<!DOCTYPE html>
   .fs-item { padding: 0.55rem 0.8rem; display: flex; align-items: center; gap: 0.5rem; border-bottom: 1px solid #1e293b; cursor: pointer; font-size: 0.86rem; }
   .fs-item:last-child { border-bottom: none; }
   .fs-item:hover { background: #1e293b; color: var(--accent); }
-  .fs-item .icon { font-size: 1rem; opacity: 0.8; }
+  .fs-item .icon { font-size: 1rem; opacity: 0.85; }
   .fs-item .badge { margin-left: auto; font-size: 0.72rem; padding: 0.15rem 0.45rem; border-radius: 4px; background: #0369a1; color: #e0f2fe; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>G2S: Google Photos &rarr; Synology NAS</h1>
-  <div class="sub">Simple, 100% SHA-256 verified one-time migration &middot; Working files stay on <code id="subWorkDir">__WORK_DIR__</code></div>
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-badge">G2S</div>
+      <div>
+        <h1>Google Photos &rarr; Synology NAS</h1>
+        <div class="sub">100% SHA-256 verified migration &middot; Working files stay on <code id="subWorkDir">__WORK_DIR__</code></div>
+      </div>
+    </div>
+    <div id="topStatusPill" class="status-pill"><span class="pulse-dot"></span><span id="topStatusText">Idle</span></div>
+  </div>
 
   <div class="card">
-    <h2>Before You Start (3 Quick Checks)</h2>
+    <div class="card-head" style="margin-bottom:0.65rem;">
+      <h2>Before You Start (3 Quick Checks) <span id="readyAllPill" class="ready-pill">All 3 Ready &check;</span></h2>
+      <button type="button" id="toggleSetupBtn" class="secondary" style="padding:0.3rem 0.65rem; font-size:0.78rem;" onclick="toggleSetup()">Hide</button>
+    </div>
+    <div id="setupBody">
 
     <div class="step">
       <div class="step-info">
@@ -185,6 +215,7 @@ _HTML_PAGE = """<!DOCTYPE html>
         </div>
       </div>
     </div>
+    </div>
   </div>
 
   <div class="card">
@@ -228,7 +259,7 @@ _HTML_PAGE = """<!DOCTYPE html>
     <div class="bar-bg" style="margin-top:0;"><div id="barFill" class="bar-fill"></div></div>
 
     <div class="actions">
-      <button class="primary" onclick="runAction('run')">Start Migration &amp; Verify 100%</button>
+      <button id="startBtn" class="primary" onclick="runAction('run')">Start Migration &amp; Verify 100%</button>
       <a id="reportLink" class="btn btn-ok" href="/report" target="_blank">Open Audit Report</a>
       <button id="cleanupBtn" class="secondary" style="display:none;" onclick="cleanupTemp()">Reclaim Local Temp Space</button>
       <label style="display:flex; align-items:center; gap:0.4rem; margin:0 0 0 auto; cursor:pointer;">
@@ -249,7 +280,10 @@ _HTML_PAGE = """<!DOCTYPE html>
   </div>
 
   <div class="card">
-    <label>Activity Log <span id="runState"></span></label>
+    <div class="card-head" style="margin-bottom:0.4rem;">
+      <label style="margin:0;">Activity Log <span id="runState"></span></label>
+      <button type="button" id="copyLogBtn" class="secondary" style="padding:0.28rem 0.65rem; font-size:0.76rem;" onclick="copyLogs()">Copy Logs</button>
+    </div>
     <pre id="logs"></pre>
   </div>
 </div>
@@ -294,19 +328,47 @@ _HTML_PAGE = """<!DOCTYPE html>
 let currentFsTargetId = 'workDir';
 let fsCurrentPath = '';
 let fsParentPath = null;
+let rateBaseline = null; // { time, count, stage }
+
+function formatEta(seconds) {
+  if (!isFinite(seconds) || seconds <= 0) return '';
+  if (seconds < 60) return '~' + Math.round(seconds) + 's left';
+  const mins = Math.floor(seconds / 60);
+  if (mins < 60) return '~' + mins + 'm left';
+  const hrs = Math.floor(mins / 60);
+  return '~' + hrs + 'h ' + (mins % 60) + 'm left';
+}
+
+function toggleSetup() {
+  const body = document.getElementById('setupBody');
+  const btn = document.getElementById('toggleSetupBtn');
+  const hidden = body.style.display === 'none';
+  body.style.display = hidden ? 'block' : 'none';
+  btn.textContent = hidden ? 'Hide' : 'Show';
+}
+
+async function copyLogs() {
+  const text = document.getElementById('logs').textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    const btn = document.getElementById('copyLogBtn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = 'Copy Logs'; }, 1500);
+  } catch (e) {}
+}
 
 async function refresh() {
   const workDirVal = document.getElementById('workDir').value.trim();
   const res = await fetch('/api/status?work_dir=' + encodeURIComponent(workDirVal));
   const d = await res.json();
 
-  document.getElementById('cTotal').textContent = d.counts.total;
-  document.getElementById('cScanned').textContent = d.counts.scanned;
-  document.getElementById('cStaged').textContent = d.counts.staged;
-  document.getElementById('cDup').textContent = d.counts.duplicate_skipped;
-  document.getElementById('cTrans').textContent = d.counts.transferred;
-  document.getElementById('cVer').textContent = d.counts.verified;
-  document.getElementById('cFail').textContent = d.counts.verify_failed;
+  document.getElementById('cTotal').textContent = (d.counts.total || 0).toLocaleString();
+  document.getElementById('cScanned').textContent = (d.counts.scanned || 0).toLocaleString();
+  document.getElementById('cStaged').textContent = (d.counts.staged || 0).toLocaleString();
+  document.getElementById('cDup').textContent = (d.counts.duplicate_skipped || 0).toLocaleString();
+  document.getElementById('cTrans').textContent = (d.counts.transferred || 0).toLocaleString();
+  document.getElementById('cVer').textContent = (d.counts.verified || 0).toLocaleString();
+  document.getElementById('cFail').textContent = (d.counts.verify_failed || 0).toLocaleString();
 
   const destInput = document.getElementById('destDir');
   if (!destInput.value && d.dest_dir) {
@@ -341,6 +403,9 @@ async function refresh() {
     descTakeout.textContent = 'Export Google Photos (50 GB zips) and put them in ' + d.work_dir + '\\\\takeout\\\\ (or directly in work folder).';
   }
 
+  const allChecksOk = (d.exiftool_found || document.getElementById('noExif').checked) && d.takeout_zip_count > 0 && document.getElementById('dotNas').classList.contains('ok');
+  document.getElementById('readyAllPill').style.display = allChecksOk ? 'inline-block' : 'none';
+
   const total = d.counts.total || 0;
   const uniqueExpected = Math.max(0, total - d.counts.duplicate_skipped);
   const stagedDone = d.counts.staged + d.counts.duplicate_skipped;
@@ -355,6 +420,10 @@ async function refresh() {
 
   let pct = 0;
   let phaseText = d.running ? 'Stage 1/4: Extracting & Scanning Takeout...' : 'Ready';
+  let activeStageNum = 1;
+  let activeDone = 0;
+  let activeLeft = 0;
+
   if (allPassed) {
     pct = 100;
     phaseText = 'Completed & 100% Verified!';
@@ -376,16 +445,19 @@ async function refresh() {
     setStage(1, 'done', 'Done', total.toLocaleString() + ' files found');
 
     if (d.counts.verified > 0 || (uniqueExpected > 0 && d.counts.transferred >= uniqueExpected)) {
+      activeStageNum = 4; activeDone = d.counts.verified; activeLeft = verLeft;
       phaseText = 'Stage 4/4: Verifying SHA-256 on NAS — ' + verLeft.toLocaleString() + ' left';
       setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged');
       setStage(3, 'done', 'Done', d.counts.transferred.toLocaleString() + ' transferred');
       setStage(4, 'active', Math.round(verRatio * 100) + '%', verLeft.toLocaleString() + ' left');
     } else if (d.counts.transferred > 0 || stagedDone >= total) {
+      activeStageNum = 3; activeDone = d.counts.transferred; activeLeft = transLeft;
       phaseText = 'Stage 3/4: Transferring to NAS — ' + transLeft.toLocaleString() + ' left';
       setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged');
       setStage(3, 'active', Math.round(transRatio * 100) + '%', transLeft.toLocaleString() + ' left');
       setStage(4, '', 'Pending', verLeft.toLocaleString() + ' left');
     } else {
+      activeStageNum = 2; activeDone = stagedDone; activeLeft = stageLeft;
       phaseText = 'Stage 2/4: Fixing EXIF & Staging — ' + stageLeft.toLocaleString() + ' left';
       setStage(2, 'active', Math.round(stageRatio * 100) + '%', stageLeft.toLocaleString() + ' left');
       setStage(3, '', 'Pending', transLeft.toLocaleString() + ' left');
@@ -397,16 +469,58 @@ async function refresh() {
     setStage(3, '', 'Pending', 'Waiting');
     setStage(4, '', 'Pending', 'Waiting');
   }
+
+  let etaStr = '';
+  if (d.running && activeLeft > 0) {
+    const now = Date.now();
+    if (!rateBaseline || rateBaseline.stage !== activeStageNum || activeDone < rateBaseline.count) {
+      rateBaseline = { time: now, count: activeDone, stage: activeStageNum };
+    } else {
+      const elapsedSec = (now - rateBaseline.time) / 1000;
+      const delta = activeDone - rateBaseline.count;
+      if (elapsedSec >= 3 && delta > 0) {
+        const rate = delta / elapsedSec;
+        etaStr = ' · ' + rate.toFixed(1) + ' files/s · ' + formatEta(activeLeft / rate);
+      }
+    }
+  } else if (!d.running) {
+    rateBaseline = null;
+  }
+
   document.getElementById('barFill').style.width = pct + '%';
   document.getElementById('phaseText').textContent = phaseText;
-  document.getElementById('phasePct').textContent = pct + '% overall';
+  document.getElementById('phasePct').textContent = pct + '% overall' + etaStr;
   document.getElementById('verifiedBanner').style.display = allPassed ? 'block' : 'none';
   document.getElementById('cleanupBtn').style.display = allPassed ? 'inline-flex' : 'none';
   const freeGb = (d.work_free_bytes / (1024 * 1024 * 1024)).toFixed(1);
   document.getElementById('spaceInfo').textContent = 'Free space on work drive: ' + freeGb + ' GB';
 
+  const pill = document.getElementById('topStatusPill');
+  const pillText = document.getElementById('topStatusText');
+  if (d.running) {
+    pill.className = 'status-pill working';
+    pillText.textContent = 'Working (Stage ' + activeStageNum + '/4)';
+  } else if (allPassed) {
+    pill.className = 'status-pill done';
+    pillText.textContent = '100% Verified';
+  } else {
+    pill.className = 'status-pill';
+    pillText.textContent = 'Idle';
+  }
+
+  const startBtn = document.getElementById('startBtn');
+  if (d.running) {
+    startBtn.textContent = 'Migration Running...';
+  } else if (allPassed) {
+    startBtn.textContent = 'Migration Complete (100% Verified)';
+  } else if (total > 0 && (stagedDone > 0 || d.counts.transferred > 0)) {
+    startBtn.textContent = 'Resume Migration & Verify 100%';
+  } else {
+    startBtn.textContent = 'Start Migration & Verify 100%';
+  }
+
   document.getElementById('runState').textContent = d.running ? '(Working...)' : '(Idle)';
-  document.querySelectorAll('button:not(.btn-close):not(#fsModal button)').forEach(b => b.disabled = d.running);
+  document.querySelectorAll('button:not(.btn-close):not(#fsModal button):not(#toggleSetupBtn):not(#copyLogBtn)').forEach(b => b.disabled = d.running);
   document.getElementById('reportLink').style.display = d.report_exists ? 'inline-flex' : 'none';
 
   const pre = document.getElementById('logs');
