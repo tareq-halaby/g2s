@@ -47,7 +47,7 @@ _HTML_PAGE = """<!DOCTYPE html>
   }
   * { box-sizing: border-box; }
   body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: radial-gradient(circle at top center, #111d36 0%, var(--bg) 55%); color: var(--text); margin: 0; padding: 1.75rem 1rem 3rem; line-height: 1.45; min-height: 100vh; }
-  .wrap { max-width: 920px; margin: 0 auto; }
+  .wrap { max-width: 980px; margin: 0 auto; }
   .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1.35rem; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; gap: 0.75rem; }
   .brand-badge { width: 40px; height: 40px; border-radius: 11px; background: linear-gradient(135deg, #38bdf8, #2563eb); color: #fff; font-weight: 800; font-size: 0.95rem; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 18px rgba(56,189,248,0.25); flex-shrink: 0; }
@@ -62,11 +62,16 @@ _HTML_PAGE = """<!DOCTYPE html>
   .card { background: var(--card); border-radius: 14px; padding: 1.25rem 1.4rem; margin-bottom: 1rem; border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,0.22); }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.85rem; }
   .card h2 { margin: 0; font-size: 1.02rem; font-weight: 600; display: flex; align-items: center; gap: 0.5rem; }
-  .step { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.8rem 0.95rem; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 0.6rem; flex-wrap: wrap; transition: border-color 0.2s; }
+  .step { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.8rem 0.95rem; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: 10px; margin-bottom: 0.6rem; flex-wrap: wrap; transition: border-color 0.2s, background 0.2s; }
+  .step.ok { border-left-color: var(--ok); }
+  .step:hover { border-color: #2d4268; }
+  .step.ok:hover { border-left-color: var(--ok); }
   .step:last-child { margin-bottom: 0; }
   .step-info { flex: 1; min-width: 240px; }
   .step-title { font-weight: 600; font-size: 0.92rem; display: flex; align-items: center; gap: 0.5rem; }
   .step-desc { color: var(--muted); font-size: 0.82rem; margin-top: 0.2rem; }
+  .summary-strip { display: none; gap: 0.6rem; flex-wrap: wrap; padding: 0.55rem 0.75rem; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-size: 0.8rem; color: var(--muted); }
+  .summary-item { display: inline-flex; align-items: center; gap: 0.35rem; }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--warn); flex-shrink: 0; box-shadow: 0 0 8px rgba(245,158,11,0.4); }
   .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(34,197,94,0.45); }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; margin-top: 0.85rem; }
@@ -76,10 +81,15 @@ _HTML_PAGE = """<!DOCTYPE html>
   input[type="text"], input[type="password"], input:not([type]) { width: 100%; padding: 0.55rem 0.75rem; border-radius: 8px; border: 1px solid #334155; background: var(--panel); color: var(--text); font-family: ui-monospace, monospace; font-size: 0.84rem; transition: border-color 0.15s; }
   input:focus { outline: none; border-color: var(--accent); }
   .stats { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.55rem; }
-  @media (max-width: 760px) { .stats { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); } }
-  .stat { background: var(--panel); padding: 0.65rem 0.75rem; border-radius: 10px; border: 1px solid var(--border); }
-  .stat span { font-size: 0.72rem; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .stat strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; display: block; margin-top: 0.15rem; }
+  @media (max-width: 780px) { .stats { grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); } }
+  .stat { background: var(--panel); padding: 0.7rem 0.8rem; border-radius: 10px; border: 1px solid var(--border); transition: border-color 0.15s, transform 0.15s; }
+  .stat:hover { border-color: #324a73; transform: translateY(-1px); }
+  .stat span { font-size: 0.72rem; color: var(--muted); display: block; white-space: nowrap; }
+  .stat strong { font-size: 1.24rem; font-variant-numeric: tabular-nums; display: block; margin-top: 0.12rem; }
+  .stat small { font-size: 0.7rem; color: var(--muted); display: block; margin-top: 0.1rem; font-variant-numeric: tabular-nums; min-height: 0.9em; }
+  button.btn-sm, a.btn-sm { padding: 0.42rem 0.75rem; font-size: 0.8rem; border-radius: 7px; }
+  button.btn-ghost, a.btn-ghost { background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--text); }
+  button.btn-ghost:hover:not(:disabled), a.btn-ghost:hover { background: rgba(56,189,248,0.1); border-color: rgba(56,189,248,0.45); color: var(--accent); }
   .bar-bg { height: 10px; background: var(--panel); border-radius: 999px; overflow: hidden; margin: 0.45rem 0 0.85rem; border: 1px solid var(--border); }
   .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.35s ease; border-radius: 999px; }
   .stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.6rem; margin-top: 0.9rem; }
@@ -161,58 +171,68 @@ _HTML_PAGE = """<!DOCTYPE html>
   <div class="card">
     <div class="card-head" style="margin-bottom:0.65rem;">
       <h2>Before You Start (3 Quick Checks) <span id="readyAllPill" class="ready-pill">All 3 Ready &check;</span></h2>
-      <button type="button" id="toggleSetupBtn" class="secondary" style="padding:0.3rem 0.65rem; font-size:0.78rem;" onclick="toggleSetup()">Hide</button>
+      <button type="button" id="toggleSetupBtn" class="secondary btn-sm" onclick="toggleSetup()">Hide</button>
     </div>
+
+    <div id="setupCollapsedSummary" class="summary-strip">
+      <span class="summary-item"><span id="sumDotExif" class="dot"></span> ExifTool</span>
+      <span>&middot;</span>
+      <span class="summary-item"><span id="sumDotTakeout" class="dot"></span> <span id="sumTakeoutText">Takeout</span></span>
+      <span>&middot;</span>
+      <span class="summary-item"><span id="sumDotNas" class="dot"></span> <span id="sumNasText">NAS</span></span>
+    </div>
+
     <div id="setupBody">
 
-    <div class="step">
+    <div id="stepExif" class="step">
       <div class="step-info">
         <div class="step-title"><span id="dotExif" class="dot"></span> 1. ExifTool (restores original photo dates &amp; GPS)</div>
         <div id="descExif" class="step-desc">Checking...</div>
       </div>
       <div class="actions">
-        <a class="btn btn-link" href="https://exiftool.org/" target="_blank">Download ExifTool</a>
-        <button class="secondary" onclick="openFolder('tools')">Open tools folder</button>
+        <a class="btn btn-sm btn-ghost" href="https://exiftool.org/" target="_blank">&#8681; Download ExifTool</a>
+        <button class="btn-sm btn-ghost" onclick="openFolder('tools')">&#128194; Open tools</button>
       </div>
     </div>
 
-    <div class="step">
+    <div id="stepTakeout" class="step">
       <div class="step-info">
         <div class="step-title"><span id="dotTakeout" class="dot"></span> 2. Google Takeout .zip Files</div>
         <div id="descTakeout" class="step-desc">Checking...</div>
       </div>
       <div class="actions">
-        <a class="btn btn-link" href="https://takeout.google.com/" target="_blank">Open Google Takeout</a>
-        <button class="secondary" onclick="openFolder('takeout')">Open takeout folder</button>
+        <a class="btn btn-sm btn-ghost" href="https://takeout.google.com/" target="_blank">&#8599; Google Takeout</a>
+        <button class="btn-sm btn-ghost" onclick="openFolder('takeout')">&#128194; Open takeout</button>
       </div>
     </div>
 
-    <div class="step">
+    <div id="stepNas" class="step">
       <div class="step-info">
         <div class="step-title"><span id="dotNas" class="dot"></span> 3. Synology NAS Folder</div>
-        <div class="step-desc">Enter an IP (<code>192.168.1.100</code>), hostname (<code>DiskStation</code>), mapped drive (<code>Z:\\Photos</code>), or click Auto-Detect.</div>
+        <div id="descNas" class="step-desc">Enter an IP (<code>192.168.1.100</code>), hostname (<code>DiskStation</code>), mapped drive (<code>Z:\\Photos</code>), or click Auto-Detect.</div>
       </div>
       <div class="actions">
-        <button class="secondary" onclick="discoverNas()">Auto-Detect NAS</button>
-        <button class="secondary" onclick="testNas()">Test NAS Connection</button>
+        <button class="btn-sm btn-ghost" onclick="discoverNas()">&#128269; Auto-Detect NAS</button>
+        <button class="btn-sm btn-ghost" onclick="testNas()">&#9889; Test NAS Connection</button>
+        <button id="btnOpenNas" class="btn-sm btn-ghost" style="display:none;" onclick="openNasExplorer()">&#128194; Open NAS</button>
       </div>
     </div>
 
-    <div id="nasChoices" class="actions" style="margin-bottom:0.5rem;"></div>
+    <div id="nasChoices" class="actions" style="margin:0.55rem 0;"></div>
 
     <div class="row">
       <div>
         <label>Work Folder <span id="labelWorkDrive" style="color:var(--muted)"></span></label>
         <div class="input-group">
           <input id="workDir" value="__WORK_DIR__" onchange="applyWorkDir(this.value)" onkeydown="if(event.key==='Enter')applyWorkDir(this.value)">
-          <button type="button" class="secondary" onclick="openFsPicker('workDir')">Browse...</button>
+          <button type="button" class="secondary btn-sm" onclick="openFsPicker('workDir')">&#128193; Browse...</button>
         </div>
       </div>
       <div>
         <label>Synology NAS Destination (IP, Hostname, Drive, or SMB Path)</label>
         <div class="input-group">
           <input id="destDir" placeholder="\\\\192.168.1.100\\home\\Photos\\GooglePhotos" onchange="testNas()">
-          <button type="button" class="secondary" onclick="openFsPicker('destDir')">Browse...</button>
+          <button type="button" class="secondary btn-sm" onclick="openFsPicker('destDir')">&#128193; Browse...</button>
         </div>
         <div id="nasMsg" class="nas-msg"></div>
         <div id="nasAuthBox" style="display:none; margin-top:0.6rem; padding:0.75rem; border-radius:8px; background:var(--panel); border:1px solid #334155;">
@@ -222,8 +242,8 @@ _HTML_PAGE = """<!DOCTYPE html>
             <input id="nasPass" type="password" placeholder="Password" style="flex:1; min-width:120px;" onkeydown="if(event.key==='Enter')nasLogin()">
           </div>
           <div style="display:flex; gap:0.45rem; flex-wrap:wrap; align-items:center;">
-            <button type="button" class="primary" style="padding:0.45rem 0.9rem; font-size:0.82rem;" onclick="nasLogin()">Sign In &amp; Connect</button>
-            <button type="button" class="secondary" style="padding:0.45rem 0.85rem; font-size:0.82rem;" onclick="openNasExplorer()">Open in File Explorer</button>
+            <button type="button" class="primary btn-sm" onclick="nasLogin()">Sign In &amp; Connect</button>
+            <button type="button" class="secondary btn-sm" onclick="openNasExplorer()">Open in File Explorer</button>
           </div>
           <div id="nasAuthMsg" class="nas-msg"></div>
         </div>
@@ -238,13 +258,13 @@ _HTML_PAGE = """<!DOCTYPE html>
     </div>
 
     <div class="stats">
-      <div class="stat"><span>Total in Takeout</span><strong id="cTotal">0</strong></div>
-      <div class="stat"><span>Scanned</span><strong id="cScanned">0</strong></div>
-      <div class="stat"><span>Staged</span><strong id="cStaged">0</strong></div>
-      <div class="stat"><span>Duplicates Skipped</span><strong id="cDup">0</strong></div>
-      <div class="stat"><span>Transferred</span><strong id="cTrans">0</strong></div>
-      <div class="stat"><span>Verified 100%</span><strong id="cVer" style="color:var(--ok)">0</strong></div>
-      <div class="stat"><span>Failed</span><strong id="cFail" style="color:var(--err)">0</strong></div>
+      <div class="stat" title="Total media files inventoried from Takeout"><span>Total in Takeout</span><strong id="cTotal">0</strong><small id="pTotal">&nbsp;</small></div>
+      <div class="stat" title="Files waiting in Stage 2 queue"><span>Queued to Stage</span><strong id="cScanned">0</strong><small id="pScanned">&nbsp;</small></div>
+      <div class="stat" title="Files deduplicated, EXIF-restored, and staged"><span>Staged</span><strong id="cStaged">0</strong><small id="pStaged">0%</small></div>
+      <div class="stat" title="Exact SHA-256 duplicates skipped"><span>Duplicates</span><strong id="cDup">0</strong><small id="pDup">&nbsp;</small></div>
+      <div class="stat" title="Files copied to your Synology NAS"><span>Transferred</span><strong id="cTrans">0</strong><small id="pTrans">0%</small></div>
+      <div class="stat" title="Files SHA-256 verified byte-for-byte on NAS"><span>Verified 100%</span><strong id="cVer" style="color:var(--ok)">0</strong><small id="pVer">0%</small></div>
+      <div class="stat" title="Files that failed transfer or verification"><span>Failed</span><strong id="cFail" style="color:var(--err)">0</strong><small id="pFail">&nbsp;</small></div>
     </div>
 
     <div class="stages">
@@ -379,16 +399,13 @@ function formatEta(seconds) {
 
 function toggleSetup(forceState) {
   const body = document.getElementById('setupBody');
+  const sum = document.getElementById('setupCollapsedSummary');
   const btn = document.getElementById('toggleSetupBtn');
-  if (typeof forceState === 'boolean') {
-    body.style.display = forceState ? 'block' : 'none';
-    btn.textContent = forceState ? 'Hide' : 'Show';
-    return;
-  }
-  userToggledSetup = true;
-  const hidden = body.style.display === 'none';
-  body.style.display = hidden ? 'block' : 'none';
-  btn.textContent = hidden ? 'Hide' : 'Show';
+  const showBody = typeof forceState === 'boolean' ? forceState : (body.style.display === 'none');
+  if (typeof forceState !== 'boolean') userToggledSetup = true;
+  body.style.display = showBody ? 'block' : 'none';
+  sum.style.display = showBody ? 'none' : 'flex';
+  btn.textContent = showBody ? 'Hide' : 'Show';
 }
 
 async function copyLogs() {
@@ -430,6 +447,9 @@ async function refresh() {
     }
     if (d.nas_connected) {
       document.getElementById('dotNas').className = 'dot ok';
+      document.getElementById('stepNas').className = 'step ok';
+      document.getElementById('sumDotNas').className = 'dot ok';
+      document.getElementById('btnOpenNas').style.display = 'inline-flex';
     }
 
     document.getElementById('subWorkDir').textContent = d.work_dir;
@@ -438,9 +458,13 @@ async function refresh() {
     const descExif = document.getElementById('descExif');
     if (d.exiftool_found) {
       dotExif.className = 'dot ok';
+      document.getElementById('stepExif').className = 'step ok';
+      document.getElementById('sumDotExif').className = 'dot ok';
       descExif.textContent = 'Ready! ExifTool is installed and will restore dates & GPS.';
     } else {
       dotExif.className = 'dot';
+      document.getElementById('stepExif').className = 'step';
+      document.getElementById('sumDotExif').className = 'dot';
       descExif.textContent = 'Place exiftool.exe inside ' + d.work_dir + '\\\\tools\\\\ (or check "Skip ExifTool").';
     }
 
@@ -448,15 +472,23 @@ async function refresh() {
     const descTakeout = document.getElementById('descTakeout');
     if (d.takeout_zip_count > 0) {
       dotTakeout.className = 'dot ok';
+      document.getElementById('stepTakeout').className = 'step ok';
+      document.getElementById('sumDotTakeout').className = 'dot ok';
       const gb = (d.takeout_zip_bytes / (1024 * 1024 * 1024)).toFixed(2);
       const names = (d.takeout_zip_names || []).join(', ');
       descTakeout.textContent = 'Ready! Found ' + d.takeout_zip_count + ' .zip file(s) (' + gb + ' GB)' + (names ? ': ' + names : '.');
+      document.getElementById('sumTakeoutText').textContent = d.takeout_zip_count + ' zip (' + gb + ' GB)';
     } else {
       dotTakeout.className = 'dot';
+      document.getElementById('stepTakeout').className = 'step';
+      document.getElementById('sumDotTakeout').className = 'dot';
       descTakeout.textContent = 'Export Google Photos (50 GB zips) and put them in ' + d.work_dir + '\\\\takeout\\\\ (or directly in work folder).';
+      document.getElementById('sumTakeoutText').textContent = 'No zips';
     }
 
-    const allChecksOk = (d.exiftool_found || document.getElementById('noExif').checked) && d.takeout_zip_count > 0 && document.getElementById('dotNas').classList.contains('ok');
+    const nasOk = document.getElementById('dotNas').classList.contains('ok');
+    document.getElementById('sumNasText').textContent = nasOk ? 'NAS Connected' : 'NAS Not Connected';
+    const allChecksOk = (d.exiftool_found || document.getElementById('noExif').checked) && d.takeout_zip_count > 0 && nasOk;
     document.getElementById('readyAllPill').style.display = allChecksOk ? 'inline-block' : 'none';
     if (allChecksOk && d.running && !userToggledSetup) {
       toggleSetup(false);
@@ -466,6 +498,10 @@ async function refresh() {
     const uniqueExpected = Math.max(0, total - d.counts.duplicate_skipped);
     const stagedDone = d.counts.staged + d.counts.duplicate_skipped;
     const allPassed = total > 0 && d.counts.verified === uniqueExpected && d.counts.verify_failed === 0 && !d.running;
+
+    document.getElementById('pStaged').textContent = total > 0 ? Math.round((stagedDone / total) * 100) + '%' : '0%';
+    document.getElementById('pTrans').textContent = uniqueExpected > 0 ? Math.round((d.counts.transferred / uniqueExpected) * 100) + '%' : '0%';
+    document.getElementById('pVer').textContent = uniqueExpected > 0 ? Math.round((d.counts.verified / uniqueExpected) * 100) + '%' : '0%';
 
     const setStage = (num, state, badge, meta, barPct) => {
       const el = document.getElementById('st' + num);
@@ -775,6 +811,10 @@ async function testNas() {
   }
   localStorage.setItem('g2s_destDir', document.getElementById('destDir').value);
   document.getElementById('dotNas').className = d.ok ? 'dot ok' : 'dot';
+  document.getElementById('stepNas').className = d.ok ? 'step ok' : 'step';
+  document.getElementById('sumDotNas').className = d.ok ? 'dot ok' : 'dot';
+  document.getElementById('sumNasText').textContent = d.ok ? 'NAS Connected' : 'NAS Not Connected';
+  document.getElementById('btnOpenNas').style.display = d.ok ? 'inline-flex' : 'none';
   msgEl.textContent = d.message;
   msgEl.style.color = d.ok ? '#22c55e' : '#f59e0b';
 
