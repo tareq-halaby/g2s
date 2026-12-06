@@ -842,6 +842,7 @@ async function applyWorkDir(newVal) {
   const d = await res.json();
   if (d.ok && d.work_dir) {
     document.getElementById('workDir').value = d.work_dir;
+    localStorage.setItem('g2s_workDir', d.work_dir);
   }
   refresh();
 }
@@ -1128,6 +1129,10 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+const savedWorkDir = localStorage.getItem('g2s_workDir');
+if (savedWorkDir) {
+  document.getElementById('workDir').value = savedWorkDir;
+}
 const savedDest = localStorage.getItem('g2s_destDir');
 if (savedDest && !document.getElementById('destDir').value) {
   document.getElementById('destDir').value = savedDest;
