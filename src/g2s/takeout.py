@@ -21,13 +21,15 @@ _FILENAME_DATE_RE = re.compile(
 _FOLDER_YEAR_RE = re.compile(r"Photos from (?P<year>19\d{2}|20\d{2})", re.IGNORECASE)
 
 
-def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
-    """Compute SHA-256 hex digest of a file in streaming chunks."""
-    h = hashlib.sha256()
+def sha256_file(path: Path, chunk_size: int = 4 * 1024 * 1024) -> str:
+    """Compute SHA-256 hex digest of a file using C-level file_digest when available."""
     with path.open("rb") as f:
+        if hasattr(hashlib, "file_digest"):
+            return hashlib.file_digest(f, "sha256").hexdigest()
+        h = hashlib.sha256()
         while chunk := f.read(chunk_size):
             h.update(chunk)
-    return h.hexdigest()
+        return h.hexdigest()
 
 
 def find_takeout_archives(layout: WorkLayout) -> list[Path]:

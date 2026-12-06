@@ -2,16 +2,32 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import shutil
+import stat
 import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any, Callable
 
 from g2s.config import WorkLayout
 from g2s.db import ManifestDB
 from g2s.takeout import sha256_file
+
+_COPY_FILE_W = ctypes.windll.kernel32.CopyFileW if os.name == "nt" else None
+if _COPY_FILE_W is not None:
+    _COPY_FILE_W.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_bool]
+    _COPY_FILE_W.restype = ctypes.c_bool
+
+
+def _fast_copy(src: Path, dst: Path) -> None:
+    """Copy file using native Windows CopyFileW over SMB, falling back to shutil.copy2."""
+    if _COPY_FILE_W is not None:
+        if not _COPY_FILE_W(str(src), str(dst), False):
+            raise ctypes.WinError()
+        return
+    shutil.copy2(src, dst)
 
 
 def transfer_to_nas(
@@ -20,64 +36,93 @@ def transfer_to_nas(
     dest_root: Path,
     on_progress: Callable[[str], None] | None = None,
     stop_event: threading.Event | None = None,
-    max_workers: int = 6,
+    max_workers: int = 24,
+    atomic: bool = True,
 ) -> dict[str, int]:
-    """Copy staged files to dest_root atomically in parallel via .g2s_tmp + os.replace."""
+    """Copy staged files to dest_root in parallel (native CopyFileW on Windows)."""
     dest_root = Path(dest_root)
     rows = db.get_by_status("staged") + db.get_by_status("verify_failed")
     total = len(rows)
     if total == 0:
         return {"transferred": 0, "skipped_existing": 0}
 
+    # Pre-create all unique destination YYYY/MM folders once before starting workers
+    unique_parents = {dest_root / Path(r["staged_path"]).parent for r in rows}
+    for parent in unique_parents:
+        parent.mkdir(parents=True, exist_ok=True)
+
     transferred = 0
     skipped_existing = 0
-    created_dirs: set[Path] = set()
-    dir_lock = threading.Lock()
-
-    def _ensure_parent(parent: Path) -> None:
-        if parent in created_dirs:
-            return
-        with dir_lock:
-            if parent not in created_dirs:
-                parent.mkdir(parents=True, exist_ok=True)
-                created_dirs.add(parent)
 
     def _transfer_one(row: dict[str, Any]) -> tuple[int, str, bool]:
         src = layout.staging_dir / row["staged_path"]
         dest = dest_root / row["staged_path"]
 
-        if (
-            dest.is_file()
-            and dest.stat().st_size == row["staged_size"]
-            and sha256_file(dest) == row["staged_sha256"]
-        ):
-            return (row["id"], str(dest), True)
+        try:
+            st = dest.stat()
+            if (
+                stat.S_ISREG(st.st_mode)
+                and st.st_size == row["staged_size"]
+                and sha256_file(dest) == row["staged_sha256"]
+            ):
+                return (row["id"], str(dest), True)
+        except OSError:
+            pass
 
-        _ensure_parent(dest.parent)
-        tmp_dest = dest.with_name(dest.name + ".g2s_tmp")
-        shutil.copy2(src, tmp_dest)
-        os.replace(tmp_dest, dest)
+        if atomic:
+            tmp_dest = dest.with_name(dest.name + ".g2s_tmp")
+            _fast_copy(src, tmp_dest)
+            os.replace(tmp_dest, dest)
+        else:
+            _fast_copy(src, dest)
         return (row["id"], str(dest), False)
 
-    batch_size = max(1, max_workers * 4)
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        for start in range(0, total, batch_size):
-            if stop_event is not None and stop_event.is_set():
-                if on_progress:
-                    on_progress(
-                        f"Paused transfer at {transferred}/{total} files. Remaining: {total - transferred}."
-                    )
-                break
+    max_in_flight = max(1, max_workers * 2)
+    db_batch: list[tuple[int, str]] = []
+    row_iter = iter(rows)
+    pending: set[Future[tuple[int, str, bool]]] = set()
+    paused = False
 
-            batch = rows[start : start + batch_size]
-            futures = [pool.submit(_transfer_one, r) for r in batch]
-            for fut in as_completed(futures):
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        for _ in range(min(max_in_flight, total)):
+            if stop_event is not None and stop_event.is_set():
+                paused = True
+                break
+            pending.add(pool.submit(_transfer_one, next(row_iter)))
+
+        while pending:
+            done_futs, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for fut in done_futs:
                 row_id, dest_str, skipped = fut.result()
-                db.update_transfer(row_id, dest_str)
+                db_batch.append((row_id, dest_str))
                 transferred += 1
                 if skipped:
                     skipped_existing += 1
                 if on_progress and transferred % 50 == 0:
                     on_progress(f"Transferred {transferred}/{total} files to NAS...")
+
+            if len(db_batch) >= 25:
+                db.update_transfers_batch(db_batch)
+                db_batch.clear()
+
+            if stop_event is not None and stop_event.is_set():
+                paused = True
+                continue
+
+            while len(pending) < max_in_flight:
+                try:
+                    next_row = next(row_iter)
+                except StopIteration:
+                    break
+                pending.add(pool.submit(_transfer_one, next_row))
+
+    if db_batch:
+        db.update_transfers_batch(db_batch)
+        db_batch.clear()
+
+    if paused and on_progress:
+        on_progress(
+            f"Paused transfer at {transferred}/{total} files. Remaining: {total - transferred}."
+        )
 
     return {"transferred": transferred, "skipped_existing": skipped_existing}

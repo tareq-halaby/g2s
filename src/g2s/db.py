@@ -15,8 +15,10 @@ class ManifestDB:
 
     def _connect(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
         return conn
 
     def init_schema(self) -> None:
@@ -163,8 +165,13 @@ class ManifestDB:
             )
 
     def update_transfer(self, row_id: int, dest_path: str) -> None:
+        self.update_transfers_batch([(row_id, dest_path)])
+
+    def update_transfers_batch(self, items: list[tuple[int, str]]) -> None:
+        if not items:
+            return
         with self._connect() as conn:
-            conn.execute(
+            conn.executemany(
                 """
                 UPDATE media_files
                 SET dest_path = ?,
@@ -173,13 +180,19 @@ class ManifestDB:
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
-                (dest_path, row_id),
+                [(dest_path, row_id) for row_id, dest_path in items],
             )
 
     def update_verify(self, row_id: int, verified: bool, error: str | None) -> None:
-        new_status = "verified" if verified else "verify_failed"
+        self.update_verifies_batch([(row_id, verified, error)])
+
+    def update_verifies_batch(
+        self, items: list[tuple[int, bool, str | None]]
+    ) -> None:
+        if not items:
+            return
         with self._connect() as conn:
-            conn.execute(
+            conn.executemany(
                 """
                 UPDATE media_files
                 SET status = ?,
@@ -187,7 +200,10 @@ class ManifestDB:
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
-                (new_status, error, row_id),
+                [
+                    ("verified" if verified else "verify_failed", error, row_id)
+                    for row_id, verified, error in items
+                ],
             )
 
     def summary_counts(self) -> dict[str, int]:
@@ -208,6 +224,35 @@ class ManifestDB:
                 counts[row["status"]] = int(row["cnt"])
                 counts["total"] += int(row["cnt"])
         return counts
+
+    def summary_bytes(self) -> dict[str, int]:
+        """Return total byte sizes (using staged_size or raw_size) grouped by status."""
+        sizes: dict[str, int] = {
+            "total": 0,
+            "unique": 0,
+            "staged": 0,
+            "transferred": 0,
+            "verified": 0,
+            "verify_failed": 0,
+        }
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT status,
+                       COALESCE(SUM(COALESCE(staged_size, raw_size)), 0) AS total_bytes
+                FROM media_files
+                GROUP BY status
+                """
+            ).fetchall()
+            for row in rows:
+                st = row["status"]
+                b = int(row["total_bytes"])
+                sizes["total"] += b
+                if st != "duplicate_skipped":
+                    sizes["unique"] += b
+                if st in sizes:
+                    sizes[st] = b
+        return sizes
 
     def list_issues(self) -> list[dict[str, Any]]:
         with self._connect() as conn:

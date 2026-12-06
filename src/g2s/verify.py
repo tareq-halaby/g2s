@@ -5,8 +5,9 @@ from __future__ import annotations
 import csv
 import datetime
 import html
+import stat
 import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any, Callable
 
@@ -20,7 +21,7 @@ def verify_nas(
     db: ManifestDB,
     on_progress: Callable[[str], None] | None = None,
     stop_event: threading.Event | None = None,
-    max_workers: int = 6,
+    max_workers: int = 24,
 ) -> dict[str, int]:
     """Re-read transferred files on the NAS in parallel and check size + SHA-256."""
     rows = db.get_by_status("transferred") + db.get_by_status("verify_failed")
@@ -37,10 +38,15 @@ def verify_nas(
             return (row["id"], False, "Missing destination path")
 
         dest = Path(dest_str)
-        if not dest.is_file():
+        try:
+            st = dest.stat()
+        except OSError:
             return (row["id"], False, "File missing on NAS")
 
-        actual_size = dest.stat().st_size
+        if not stat.S_ISREG(st.st_mode):
+            return (row["id"], False, "File missing on NAS")
+
+        actual_size = st.st_size
         if actual_size != row["staged_size"]:
             return (
                 row["id"],
@@ -55,21 +61,24 @@ def verify_nas(
         return (row["id"], True, None)
 
     done = 0
-    batch_size = max(1, max_workers * 4)
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        for start in range(0, total, batch_size):
-            if stop_event is not None and stop_event.is_set():
-                if on_progress:
-                    on_progress(
-                        f"Paused verification at {done}/{total} files. Remaining: {total - done}."
-                    )
-                break
+    max_in_flight = max(1, max_workers * 2)
+    db_batch: list[tuple[int, bool, str | None]] = []
+    row_iter = iter(rows)
+    pending: set[Future[tuple[int, bool, str | None]]] = set()
+    paused = False
 
-            batch = rows[start : start + batch_size]
-            futures = [pool.submit(_verify_one, r) for r in batch]
-            for fut in as_completed(futures):
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        for _ in range(min(max_in_flight, total)):
+            if stop_event is not None and stop_event.is_set():
+                paused = True
+                break
+            pending.add(pool.submit(_verify_one, next(row_iter)))
+
+        while pending:
+            done_futs, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for fut in done_futs:
                 row_id, ok, err = fut.result()
-                db.update_verify(row_id, ok, err)
+                db_batch.append((row_id, ok, err))
                 done += 1
                 if ok:
                     verified += 1
@@ -77,6 +86,30 @@ def verify_nas(
                     failed += 1
                 if on_progress and done % 50 == 0:
                     on_progress(f"Verified {done}/{total} files on NAS...")
+
+            if len(db_batch) >= 25:
+                db.update_verifies_batch(db_batch)
+                db_batch.clear()
+
+            if stop_event is not None and stop_event.is_set():
+                paused = True
+                continue
+
+            while len(pending) < max_in_flight:
+                try:
+                    next_row = next(row_iter)
+                except StopIteration:
+                    break
+                pending.add(pool.submit(_verify_one, next_row))
+
+    if db_batch:
+        db.update_verifies_batch(db_batch)
+        db_batch.clear()
+
+    if paused and on_progress:
+        on_progress(
+            f"Paused verification at {done}/{total} files. Remaining: {total - done}."
+        )
 
     return {"verified": verified, "failed": failed}
 

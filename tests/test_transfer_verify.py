@@ -83,3 +83,28 @@ def test_transfer_skips_identical_file_already_on_nas(tmp_path: Path):
     t_stats = transfer_to_nas(layout, db, nas_dest)
     assert t_stats["transferred"] == 1
     assert t_stats["skipped_existing"] == 1
+
+
+def test_turbo_direct_transfer_and_summary_bytes(tmp_path: Path):
+    layout = WorkLayout(tmp_path / "G2S")
+    layout.ensure_dirs()
+    nas_dest = tmp_path / "NAS_SMB" / "Photos"
+    db = ManifestDB(layout.manifest_db)
+    db.init_schema()
+
+    staged = layout.staging_dir / "2024" / "03" / "turbo.jpg"
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    staged.write_bytes(b"turbobytes123")
+    h = sha256_file(staged)
+
+    rid = db.upsert_scanned("turbo.jpg", "raw", 13, None, "2024", "03")
+    db.update_stage(rid, "2024/03/turbo.jpg", h, 13)
+
+    t_stats = transfer_to_nas(layout, db, nas_dest, max_workers=4, atomic=False)
+    assert t_stats["transferred"] == 1
+    assert (nas_dest / "2024" / "03" / "turbo.jpg").read_bytes() == b"turbobytes123"
+    assert db.summary_bytes()["transferred"] == 13
+
+    v_stats = verify_nas(layout, db, max_workers=4)
+    assert v_stats["verified"] == 1
+    assert db.summary_bytes()["verified"] == 13

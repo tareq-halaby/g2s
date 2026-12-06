@@ -91,7 +91,21 @@ _HTML_PAGE = """<!DOCTYPE html>
   button.btn-ghost, a.btn-ghost { background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--text); }
   button.btn-ghost:hover:not(:disabled), a.btn-ghost:hover { background: rgba(56,189,248,0.1); border-color: rgba(56,189,248,0.45); color: var(--accent); }
   .bar-bg { height: 10px; background: var(--panel); border-radius: 999px; overflow: hidden; margin: 0.45rem 0 0.85rem; border: 1px solid var(--border); }
-  .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.35s ease; border-radius: 999px; }
+  .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.35s ease; border-radius: 999px; position: relative; }
+  .bar-fill.working::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.28), transparent); animation: shimmer 1.4s infinite; }
+  @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+  .perf-bar { display: flex; flex-wrap: wrap; gap: 0.75rem 1.1rem; align-items: center; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 0.55rem 0.85rem; margin-top: 0.75rem; font-size: 0.82rem; }
+  .perf-bar select { background: #131c31; color: var(--text); border: 1px solid #334155; border-radius: 6px; padding: 0.28rem 0.5rem; font-size: 0.8rem; cursor: pointer; }
+  .perf-bar label.toggle { display: inline-flex; align-items: center; gap: 0.38rem; margin: 0; cursor: pointer; color: var(--text); font-size: 0.81rem; }
+  .stat.clickable { cursor: pointer; transition: border-color 0.15s, transform 0.1s; }
+  .stat.clickable:hover { border-color: var(--err); transform: translateY(-1px); }
+  .log-controls { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+  .log-controls input { width: 150px; padding: 0.25rem 0.5rem; font-size: 0.76rem; border-radius: 6px; }
+  .filter-pill { background: #1a2742; color: var(--muted); border: 1px solid var(--border); padding: 0.22rem 0.55rem; border-radius: 999px; font-size: 0.74rem; cursor: pointer; }
+  .filter-pill.active { background: rgba(56,189,248,0.14); color: var(--accent); border-color: var(--accent); }
+  .issues-table { width: 100%; border-collapse: collapse; font-size: 0.79rem; }
+  .issues-table th, .issues-table td { border-bottom: 1px solid var(--border); padding: 0.45rem 0.5rem; text-align: left; word-break: break-word; }
+  .issues-table th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--card); }
   .stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.6rem; margin-top: 0.9rem; }
   @media (max-width: 680px) { .stages { grid-template-columns: repeat(2, 1fr); } }
   .stage-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 0.65rem 0.75rem; transition: border-color 0.2s, background 0.2s; }
@@ -264,7 +278,7 @@ _HTML_PAGE = """<!DOCTYPE html>
       <div class="stat" title="Exact SHA-256 duplicates skipped"><span>Duplicates</span><strong id="cDup">0</strong><small id="pDup">&nbsp;</small></div>
       <div class="stat" title="Files copied to your Synology NAS"><span>Transferred</span><strong id="cTrans">0</strong><small id="pTrans">0%</small></div>
       <div class="stat" title="Files SHA-256 verified byte-for-byte on NAS"><span>Verified 100%</span><strong id="cVer" style="color:var(--ok)">0</strong><small id="pVer">0%</small></div>
-      <div class="stat" title="Files that failed transfer or verification"><span>Failed</span><strong id="cFail" style="color:var(--err)">0</strong><small id="pFail">&nbsp;</small></div>
+      <div class="stat clickable" id="statFailCard" onclick="openIssuesModal()" title="Click to inspect failed or flagged files"><span>Failed</span><strong id="cFail" style="color:var(--err)">0</strong><small id="pFail">Inspect</small></div>
     </div>
 
     <div class="stages">
@@ -300,8 +314,24 @@ _HTML_PAGE = """<!DOCTYPE html>
       <button id="startBtn" class="primary" onclick="runAction('run')">Start Migration &amp; Verify 100%</button>
       <button id="pauseBtn" class="secondary" style="display:none; border:1px solid var(--warn); color:var(--warn);" onclick="pauseMigration()">&#9208; Pause</button>
       <a id="reportLink" class="btn btn-ok" href="/report" target="_blank">Open Audit Report</a>
+      <button id="issuesBtn" class="secondary" style="display:none;" onclick="openIssuesModal()">Inspect Issues</button>
       <button id="cleanupBtn" class="secondary" style="display:none;" onclick="cleanupTemp()">Reclaim Local Temp Space</button>
-      <label style="display:flex; align-items:center; gap:0.4rem; margin:0 0 0 auto; cursor:pointer;">
+    </div>
+    <div class="perf-bar">
+      <div style="display:flex; align-items:center; gap:0.45rem;">
+        <span style="color:var(--muted);">SMB Speed:</span>
+        <select id="workersSelect" title="Parallel SMB worker threads for Transfer &amp; Verify">
+          <option value="8">8 workers (Gentle)</option>
+          <option value="16">16 workers (Balanced)</option>
+          <option value="24">24 workers (Fast)</option>
+          <option value="32" selected>32 workers (Super Fast)</option>
+          <option value="48">48 workers (Max SMB)</option>
+        </select>
+      </div>
+      <label class="toggle" title="Skip .g2s_tmp + rename per file on NAS. Still 100% SHA-256 verified in Stage 4 &amp; safely resumable.">
+        <input type="checkbox" id="turboMode" checked> &#9889; Turbo Direct Copy
+      </label>
+      <label class="toggle" style="margin-left:auto;" title="Skip ExifTool metadata embedding during Stage 2">
         <input type="checkbox" id="noExif"> Skip ExifTool
       </label>
     </div>
@@ -319,9 +349,15 @@ _HTML_PAGE = """<!DOCTYPE html>
   </div>
 
   <div class="card">
-    <div class="card-head" style="margin-bottom:0.4rem;">
+    <div class="card-head" style="margin-bottom:0.4rem; flex-wrap:wrap; gap:0.5rem;">
       <label style="margin:0;">Activity Log <span id="runState"></span></label>
-      <button type="button" id="copyLogBtn" class="secondary" style="padding:0.28rem 0.65rem; font-size:0.76rem;" onclick="copyLogs()">Copy Logs</button>
+      <div class="log-controls">
+        <button type="button" class="filter-pill active" onclick="setLogFilter('all', this)">All</button>
+        <button type="button" class="filter-pill" onclick="setLogFilter('warn', this)">Errors &amp; Warnings</button>
+        <button type="button" class="filter-pill" onclick="setLogFilter('milestone', this)">Milestones</button>
+        <input id="logSearch" placeholder="Filter logs..." oninput="renderLogs()">
+        <button type="button" id="copyLogBtn" class="secondary" style="padding:0.28rem 0.65rem; font-size:0.76rem;" onclick="copyLogs()">Copy Logs</button>
+      </div>
     </div>
     <div id="logs" class="log-box"></div>
   </div>
@@ -371,12 +407,37 @@ _HTML_PAGE = """<!DOCTYPE html>
   </div>
 </div>
 
+<!-- Issues Inspector Modal -->
+<div id="issuesModal" class="modal-overlay" onclick="if(event.target===this)closeIssuesModal()">
+  <div class="modal" style="max-width:820px;">
+    <div class="modal-head">
+      <h3>Issues &amp; Failed Files</h3>
+      <button class="btn-close" onclick="closeIssuesModal()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div id="issuesSummary" style="font-size:0.84rem; color:var(--muted); margin-bottom:0.75rem;">Loading...</div>
+      <div style="max-height:360px; overflow:auto; border:1px solid var(--border); border-radius:8px;">
+        <table class="issues-table">
+          <thead><tr><th>Source File</th><th>Status</th><th>Year</th><th>Note / Error</th></tr></thead>
+          <tbody id="issuesTbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="secondary" onclick="runAction('transfer'); closeIssuesModal();">Retry Failed Transfers</button>
+      <button type="button" class="primary" onclick="closeIssuesModal()">Close</button>
+    </div>
+  </div>
+</div>
+
 <script>
 let currentFsTargetId = 'workDir';
 let fsCurrentPath = '';
 let fsParentPath = null;
-let rateBaseline = null; // { time, count, stage }
+let rateSamples = []; // [{ time, count, bytes, stage }]
 let runStartedAt = null;
+let lastLogs = [];
+let logFilter = 'all';
 let toastTimer = null;
 let refreshTimer = null;
 let userToggledSetup = false;
@@ -401,7 +462,78 @@ function formatDuration(seconds) {
 
 function formatEta(seconds) {
   if (!isFinite(seconds) || seconds <= 0) return '';
-  return '~' + formatDuration(seconds) + ' left';
+  const finishAt = new Date(Date.now() + seconds * 1000);
+  const hh = String(finishAt.getHours()).padStart(2, '0');
+  const mm = String(finishAt.getMinutes()).padStart(2, '0');
+  return '~' + formatDuration(seconds) + ' left (ETA ' + hh + ':' + mm + ')';
+}
+
+function setLogFilter(mode, btn) {
+  logFilter = mode;
+  document.querySelectorAll('.filter-pill').forEach(p => p.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderLogs();
+}
+
+function renderLogs() {
+  const logBox = document.getElementById('logs');
+  const query = (document.getElementById('logSearch')?.value || '').trim().toLowerCase();
+  const wasNearBottom = (logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight) < 40;
+  logBox.innerHTML = '';
+  (lastLogs || []).forEach(line => {
+    const isErr = line.includes('ERROR:') || line.includes('Warning:') || line.includes('failed');
+    const isMile = line.includes('Step ') || line.includes('finished:') || line.includes('100%') || line.includes('Paused') || line.includes('Connected!');
+    if (logFilter === 'warn' && !isErr) return;
+    if (logFilter === 'milestone' && !isMile) return;
+    if (query && !line.toLowerCase().includes(query)) return;
+    const div = document.createElement('div');
+    let cls = 'log-line';
+    if (line.includes('ERROR:')) cls += ' err';
+    else if (line.includes('Warning:')) cls += ' warn';
+    else if (line.includes('finished:') || line.includes('100%') || line.includes('Connected!')) cls += ' ok';
+    div.className = cls;
+    div.textContent = line;
+    logBox.appendChild(div);
+  });
+  if (wasNearBottom) {
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+}
+
+async function openIssuesModal() {
+  document.getElementById('issuesModal').classList.add('open');
+  const tbody = document.getElementById('issuesTbody');
+  const sum = document.getElementById('issuesSummary');
+  tbody.innerHTML = '<tr><td colspan="4" style="color:var(--muted);">Loading...</td></tr>';
+  try {
+    const workDirVal = document.getElementById('workDir').value.trim();
+    const res = await fetch('/api/issues?work_dir=' + encodeURIComponent(workDirVal));
+    const d = await res.json();
+    const rows = d.issues || [];
+    sum.textContent = d.total_issues === 0
+      ? 'No issues found — everything is clean!'
+      : 'Showing ' + rows.length + ' of ' + d.total_issues + ' flagged items (failed, pending, or missing JSON sidecar).';
+    if (rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" style="color:var(--ok);">None — all files verified cleanly!</td></tr>';
+      return;
+    }
+    tbody.innerHTML = '';
+    rows.forEach(r => {
+      const tr = document.createElement('tr');
+      const td1 = document.createElement('td'); td1.textContent = r.source_path || '';
+      const td2 = document.createElement('td'); td2.textContent = r.status || '';
+      const td3 = document.createElement('td'); td3.textContent = r.capture_year || '';
+      const td4 = document.createElement('td'); td4.textContent = r.error || (r.json_path ? '' : 'No JSON sidecar (used fallback date)');
+      tr.append(td1, td2, td3, td4);
+      tbody.appendChild(tr);
+    });
+  } catch (e) {
+    sum.textContent = 'Failed to load issues.';
+  }
+}
+
+function closeIssuesModal() {
+  document.getElementById('issuesModal').classList.remove('open');
 }
 
 function toggleSetup(forceState) {
@@ -575,35 +707,50 @@ async function refresh() {
     }
 
     let etaStr = '';
+    const bStats = d.bytes || {};
+    const activeBytesDone = activeStageNum === 4 ? (bStats.verified || 0) : (activeStageNum === 3 ? ((bStats.transferred || 0) + (bStats.verified || 0)) : 0);
     if (d.running) {
       const now = Date.now();
       if (!runStartedAt) runStartedAt = now;
       const runElapsed = formatDuration((now - runStartedAt) / 1000);
       etaStr = ' · Elapsed ' + runElapsed;
       if (activeLeft > 0) {
-        if (!rateBaseline || rateBaseline.stage !== activeStageNum || activeDone < rateBaseline.count) {
-          rateBaseline = { time: now, count: activeDone, stage: activeStageNum };
-        } else {
-          const elapsedSec = (now - rateBaseline.time) / 1000;
-          const delta = activeDone - rateBaseline.count;
-          if (elapsedSec >= 3 && delta > 0) {
-            const rate = delta / elapsedSec;
-            etaStr += ' · ' + rate.toFixed(1) + ' files/s · ' + formatEta(activeLeft / rate);
-          }
+        if (rateSamples.length > 0 && (rateSamples[0].stage !== activeStageNum || activeDone < rateSamples[rateSamples.length - 1].count)) {
+          rateSamples = [];
+        }
+        rateSamples.push({ time: now, count: activeDone, bytes: activeBytesDone, stage: activeStageNum });
+        while (rateSamples.length > 2 && (now - rateSamples[0].time) > 15000) {
+          rateSamples.shift();
+        }
+        const first = rateSamples[0];
+        const elapsedSec = (now - first.time) / 1000;
+        const delta = activeDone - first.count;
+        const deltaBytes = activeBytesDone - first.bytes;
+        if (elapsedSec >= 2 && delta > 0) {
+          const rate = delta / elapsedSec;
+          const mbps = (deltaBytes / (1024 * 1024)) / elapsedSec;
+          const mbStr = mbps > 0.05 ? ' (' + mbps.toFixed(1) + ' MB/s)' : '';
+          etaStr += ' · ' + rate.toFixed(1) + ' files/s' + mbStr + ' · ' + formatEta(activeLeft / rate);
         }
       }
     } else {
-      rateBaseline = null;
+      rateSamples = [];
       runStartedAt = null;
     }
 
-    document.getElementById('barFill').style.width = pct + '%';
+    const barEl = document.getElementById('barFill');
+    barEl.style.width = pct + '%';
+    barEl.classList.toggle('working', !!d.running);
     document.getElementById('phaseText').textContent = phaseText;
     document.getElementById('phasePct').textContent = pct + '% overall' + etaStr;
     document.getElementById('verifiedBanner').style.display = allPassed ? 'block' : 'none';
     document.getElementById('cleanupBtn').style.display = allPassed ? 'inline-flex' : 'none';
+    document.getElementById('issuesBtn').style.display = (d.counts.verify_failed > 0) ? 'inline-flex' : 'none';
     const freeGb = (d.work_free_bytes / (1024 * 1024 * 1024)).toFixed(1);
-    document.getElementById('spaceInfo').textContent = 'Free space on work drive: ' + freeGb + ' GB';
+    const uniqueGb = ((bStats.unique || 0) / (1024 * 1024 * 1024)).toFixed(2);
+    const doneGb = (((bStats.transferred || 0) + (bStats.verified || 0)) / (1024 * 1024 * 1024)).toFixed(2);
+    document.getElementById('spaceInfo').textContent = (bStats.unique > 0 ? ('Transferred: ' + doneGb + ' / ' + uniqueGb + ' GB · ') : '') + 'Free space on work drive: ' + freeGb + ' GB';
+    document.title = d.running ? ('G2S · ' + pct + '% (Stage ' + activeStageNum + '/4)') : (allPassed ? 'G2S · 100% Verified' : 'G2S — Google Photos → Synology NAS');
 
     const pill = document.getElementById('topStatusPill');
     const pillText = document.getElementById('topStatusText');
@@ -637,22 +784,8 @@ async function refresh() {
     document.querySelectorAll('button:not(.btn-close):not(#fsModal button):not(#toggleSetupBtn):not(#copyLogBtn):not(#pauseBtn)').forEach(b => b.disabled = d.running);
     document.getElementById('reportLink').style.display = d.report_exists ? 'inline-flex' : 'none';
 
-    const logBox = document.getElementById('logs');
-    const wasNearBottom = (logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight) < 40;
-    logBox.innerHTML = '';
-    (d.logs || []).forEach(line => {
-      const div = document.createElement('div');
-      let cls = 'log-line';
-      if (line.includes('ERROR:')) cls += ' err';
-      else if (line.includes('Warning:')) cls += ' warn';
-      else if (line.includes('finished:') || line.includes('100%') || line.includes('Connected!')) cls += ' ok';
-      div.className = cls;
-      div.textContent = line;
-      logBox.appendChild(div);
-    });
-    if (wasNearBottom) {
-      logBox.scrollTop = logBox.scrollHeight;
-    }
+    lastLogs = d.logs || [];
+    renderLogs();
   } finally {
     scheduleNextRefresh(isRunning);
   }
@@ -921,7 +1054,9 @@ async function runAction(action) {
     action,
     work_dir: document.getElementById('workDir').value,
     dest: destVal,
-    no_exiftool: document.getElementById('noExif').checked
+    no_exiftool: document.getElementById('noExif').checked,
+    workers: parseInt(document.getElementById('workersSelect').value || '32', 10),
+    turbo: document.getElementById('turboMode').checked
   };
   await fetch('/api/action', {
     method: 'POST',
@@ -1266,14 +1401,21 @@ def create_ui_server(
                 if not str(dest).strip():
                     state.log("ERROR: Synology NAS destination path is required.")
                     return
+                max_workers = max(1, min(64, int(payload.get("workers", 32))))
+                atomic_mode = not bool(payload.get("turbo", False))
+                mode_label = "Atomic (.g2s_tmp)" if atomic_mode else "Turbo Direct"
                 state.save_dest_pref(str(dest))
-                state.log(f"Step 3/4: Transferring files to {dest} (6 parallel workers)...")
+                state.log(
+                    f"Step 3/4: Transferring files to {dest} ({max_workers} workers, {mode_label})..."
+                )
                 res = transfer_to_nas(
                     active_layout,
                     db,
                     dest,
                     on_progress=state.log,
                     stop_event=state.stop_event,
+                    max_workers=max_workers,
+                    atomic=atomic_mode,
                 )
                 state.log(f"Transfer finished: {res}")
                 if state.stop_event.is_set():
@@ -1281,12 +1423,14 @@ def create_ui_server(
                     return
 
             if action in ("verify", "run"):
-                state.log("Step 4/4: Verifying SHA-256 checksums on NAS (6 parallel workers)...")
+                max_workers = max(1, min(64, int(payload.get("workers", 32))))
+                state.log(f"Step 4/4: Verifying SHA-256 checksums on NAS ({max_workers} parallel workers)...")
                 res = verify_nas(
                     active_layout,
                     db,
                     on_progress=state.log,
                     stop_event=state.stop_event,
+                    max_workers=max_workers,
                 )
                 if state.stop_event.is_set():
                     state.log(f"Paused during Step 4 ({res}). Progress saved — click Resume anytime.")
@@ -1351,6 +1495,7 @@ def create_ui_server(
                         "nas_connected": nas_connected,
                         "work_free_bytes": free_bytes,
                         "counts": db.summary_counts(),
+                        "bytes": db.summary_bytes(),
                         "exiftool_found": find_exiftool(active_layout) is not None,
                         "takeout_zip_count": len(zips),
                         "takeout_zip_bytes": zip_bytes,
@@ -1360,6 +1505,23 @@ def create_ui_server(
                         "paused": paused,
                         "logs": logs,
                     },
+                )
+                return
+
+            if parsed.path == "/api/issues":
+                qs = urllib.parse.parse_qs(parsed.query)
+                req_work_dir = qs.get("work_dir", [None])[0]
+                active_layout = (
+                    WorkLayout(req_work_dir.strip())
+                    if req_work_dir and req_work_dir.strip()
+                    else WorkLayout(state.work_dir)
+                )
+                db = ManifestDB(active_layout.manifest_db)
+                db.init_schema()
+                issues = db.list_issues()
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"total_issues": len(issues), "issues": issues[:200]},
                 )
                 return
 
