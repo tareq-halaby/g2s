@@ -243,7 +243,13 @@ _HTML_PAGE = """<!DOCTYPE html>
         </div>
       </div>
       <div>
-        <label>Synology NAS Destination (IP, Hostname, Drive, or SMB Path)</label>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.35rem;">
+          <label style="margin:0;">Synology NAS Destination (IP, Hostname, Drive, or SMB Path)</label>
+          <select id="nasSpace" onchange="testNas()" style="background:#131c31; color:var(--text); border:1px solid #334155; border-radius:6px; padding:0.15rem 0.45rem; font-size:0.75rem;" title="Synology Photos Space used when entering a bare IP or hostname">
+            <option value="personal" selected>Personal Space (\\home\\Photos)</option>
+            <option value="shared">Shared Space (\\photo)</option>
+          </select>
+        </div>
         <div class="input-group">
           <input id="destDir" placeholder="\\\\192.168.1.100\\home\\Photos\\GooglePhotos" onchange="testNas()">
           <button type="button" class="secondary btn-sm" onclick="openFsPicker('destDir')">&#128193; Browse...</button>
@@ -415,7 +421,14 @@ _HTML_PAGE = """<!DOCTYPE html>
       <button class="btn-close" onclick="closeIssuesModal()">&times;</button>
     </div>
     <div class="modal-body">
-      <div id="issuesSummary" style="font-size:0.84rem; color:var(--muted); margin-bottom:0.75rem;">Loading...</div>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.75rem;">
+        <div id="issuesSummary" style="font-size:0.84rem; color:var(--muted);">Loading...</div>
+        <div class="log-controls">
+          <button type="button" class="filter-pill active" onclick="setIssuesFilter('all', this)">All Flagged</button>
+          <button type="button" class="filter-pill" onclick="setIssuesFilter('failed', this)">Failed Only</button>
+          <button type="button" class="filter-pill" onclick="setIssuesFilter('unknown_date', this)">UnknownDate</button>
+        </div>
+      </div>
       <div style="max-height:360px; overflow:auto; border:1px solid var(--border); border-radius:8px;">
         <table class="issues-table">
           <thead><tr><th>Source File</th><th>Status</th><th>Year</th><th>Note / Error</th></tr></thead>
@@ -438,6 +451,9 @@ let rateSamples = []; // [{ time, count, bytes, stage }]
 let runStartedAt = null;
 let lastLogs = [];
 let logFilter = 'all';
+let cachedIssues = [];
+let issuesFilter = 'all';
+let notifiedDone = false;
 let toastTimer = null;
 let refreshTimer = null;
 let userToggledSetup = false;
@@ -500,6 +516,36 @@ function renderLogs() {
   }
 }
 
+function setIssuesFilter(mode, btn) {
+  issuesFilter = mode;
+  document.querySelectorAll('#issuesModal .filter-pill').forEach(p => p.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderIssuesTable();
+}
+
+function renderIssuesTable() {
+  const tbody = document.getElementById('issuesTbody');
+  const rows = (cachedIssues || []).filter(r => {
+    if (issuesFilter === 'failed') return r.status === 'verify_failed';
+    if (issuesFilter === 'unknown_date') return r.capture_year === 'UnknownDate';
+    return true;
+  });
+  if (rows.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" style="color:var(--ok);">No matching issues in this filter.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = '';
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td'); td1.textContent = r.source_path || '';
+    const td2 = document.createElement('td'); td2.textContent = r.status || '';
+    const td3 = document.createElement('td'); td3.textContent = r.capture_year || '';
+    const td4 = document.createElement('td'); td4.textContent = r.error || (r.json_path ? '' : 'No JSON sidecar (used fallback date)');
+    tr.append(td1, td2, td3, td4);
+    tbody.appendChild(tr);
+  });
+}
+
 async function openIssuesModal() {
   document.getElementById('issuesModal').classList.add('open');
   const tbody = document.getElementById('issuesTbody');
@@ -509,24 +555,11 @@ async function openIssuesModal() {
     const workDirVal = document.getElementById('workDir').value.trim();
     const res = await fetch('/api/issues?work_dir=' + encodeURIComponent(workDirVal));
     const d = await res.json();
-    const rows = d.issues || [];
+    cachedIssues = d.issues || [];
     sum.textContent = d.total_issues === 0
       ? 'No issues found — everything is clean!'
-      : 'Showing ' + rows.length + ' of ' + d.total_issues + ' flagged items (failed, pending, or missing JSON sidecar).';
-    if (rows.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="4" style="color:var(--ok);">None — all files verified cleanly!</td></tr>';
-      return;
-    }
-    tbody.innerHTML = '';
-    rows.forEach(r => {
-      const tr = document.createElement('tr');
-      const td1 = document.createElement('td'); td1.textContent = r.source_path || '';
-      const td2 = document.createElement('td'); td2.textContent = r.status || '';
-      const td3 = document.createElement('td'); td3.textContent = r.capture_year || '';
-      const td4 = document.createElement('td'); td4.textContent = r.error || (r.json_path ? '' : 'No JSON sidecar (used fallback date)');
-      tr.append(td1, td2, td3, td4);
-      tbody.appendChild(tr);
-    });
+      : 'Showing ' + cachedIssues.length + ' of ' + d.total_issues + ' flagged items.';
+    renderIssuesTable();
   } catch (e) {
     sum.textContent = 'Failed to load issues.';
   }
@@ -745,7 +778,15 @@ async function refresh() {
     document.getElementById('phasePct').textContent = pct + '% overall' + etaStr;
     document.getElementById('verifiedBanner').style.display = allPassed ? 'block' : 'none';
     document.getElementById('cleanupBtn').style.display = allPassed ? 'inline-flex' : 'none';
-    document.getElementById('issuesBtn').style.display = (d.counts.verify_failed > 0) ? 'inline-flex' : 'none';
+    document.getElementById('issuesBtn').style.display = (d.counts.verify_failed > 0 || (d.unknown_date_count || 0) > 0) ? 'inline-flex' : 'none';
+    if (allPassed && !notifiedDone) {
+      notifiedDone = true;
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('G2S Migration Complete', { body: '100% SHA-256 verified on your Synology NAS!' });
+      }
+    } else if (!allPassed) {
+      notifiedDone = false;
+    }
     const freeGb = (d.work_free_bytes / (1024 * 1024 * 1024)).toFixed(1);
     const uniqueGb = ((bStats.unique || 0) / (1024 * 1024 * 1024)).toFixed(2);
     const doneGb = (((bStats.transferred || 0) + (bStats.verified || 0)) / (1024 * 1024 * 1024)).toFixed(2);
@@ -940,6 +981,7 @@ let currentNasHost = '';
 
 async function testNas() {
   const dest = document.getElementById('destDir').value;
+  const space = document.getElementById('nasSpace')?.value || 'personal';
   const msgEl = document.getElementById('nasMsg');
   const authBox = document.getElementById('nasAuthBox');
   msgEl.textContent = 'Testing connection...';
@@ -947,7 +989,7 @@ async function testNas() {
   const res = await fetch('/api/test-nas', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({dest})
+    body: JSON.stringify({dest, space})
   });
   const d = await res.json();
   if (d.normalized_path) {
@@ -1050,10 +1092,14 @@ async function runAction(action) {
     showToast('Select your Synology NAS destination first');
     return;
   }
+  if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission().catch(() => {});
+  }
   const payload = {
     action,
     work_dir: document.getElementById('workDir').value,
     dest: destVal,
+    space: document.getElementById('nasSpace')?.value || 'personal',
     no_exiftool: document.getElementById('noExif').checked,
     workers: parseInt(document.getElementById('workersSelect').value || '32', 10),
     turbo: document.getElementById('turboMode').checked
@@ -1393,7 +1439,8 @@ def create_ui_server(
                     return
 
             if action in ("transfer", "run"):
-                norm = normalize_nas_input(str(dest))
+                space = str(payload.get("space") or "personal")
+                norm = normalize_nas_input(str(dest), space=space)
                 if norm["kind"] == "quickconnect":
                     state.log(f"ERROR: {norm['message']}")
                     return
@@ -1496,6 +1543,7 @@ def create_ui_server(
                         "work_free_bytes": free_bytes,
                         "counts": db.summary_counts(),
                         "bytes": db.summary_bytes(),
+                        "unknown_date_count": db.unknown_date_count(),
                         "exiftool_found": find_exiftool(active_layout) is not None,
                         "takeout_zip_count": len(zips),
                         "takeout_zip_bytes": zip_bytes,
@@ -1598,7 +1646,8 @@ def create_ui_server(
 
             if self.path == "/api/test-nas":
                 payload = self._read_json()
-                norm = normalize_nas_input(payload.get("dest") or "")
+                space = str(payload.get("space") or "personal")
+                norm = normalize_nas_input(payload.get("dest") or "", space=space)
                 if norm["kind"] in ("empty", "quickconnect"):
                     with state.lock:
                         state.nas_connected = False

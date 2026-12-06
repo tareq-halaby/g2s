@@ -134,8 +134,13 @@ class ManifestDB:
             return dict(row) if row is not None else None
 
     def mark_duplicate_skipped(self, row_id: int, canonical_id: int) -> None:
+        self.mark_duplicates_batch([(row_id, canonical_id)])
+
+    def mark_duplicates_batch(self, items: list[tuple[int, int]]) -> None:
+        if not items:
+            return
         with self._connect() as conn:
-            conn.execute(
+            conn.executemany(
                 """
                 UPDATE media_files
                 SET status = 'duplicate_skipped',
@@ -143,14 +148,21 @@ class ManifestDB:
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
-                (canonical_id, row_id),
+                [(canonical_id, row_id) for row_id, canonical_id in items],
             )
 
     def update_stage(
         self, row_id: int, staged_path: str, staged_sha256: str, staged_size: int
     ) -> None:
+        self.update_stages_batch([(row_id, staged_path, staged_sha256, staged_size)])
+
+    def update_stages_batch(
+        self, items: list[tuple[int, str, str, int]]
+    ) -> None:
+        if not items:
+            return
         with self._connect() as conn:
-            conn.execute(
+            conn.executemany(
                 """
                 UPDATE media_files
                 SET staged_path = ?,
@@ -161,7 +173,10 @@ class ManifestDB:
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
-                (staged_path, staged_sha256, staged_size, row_id),
+                [
+                    (staged_path, staged_sha256, staged_size, row_id)
+                    for row_id, staged_path, staged_sha256, staged_size in items
+                ],
             )
 
     def update_transfer(self, row_id: int, dest_path: str) -> None:
@@ -253,6 +268,13 @@ class ManifestDB:
                 if st in sizes:
                     sizes[st] = b
         return sizes
+
+    def unknown_date_count(self) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM media_files WHERE capture_year = 'UnknownDate'"
+            ).fetchone()
+            return int(row["cnt"]) if row is not None else 0
 
     def list_issues(self) -> list[dict[str, Any]]:
         with self._connect() as conn:

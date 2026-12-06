@@ -54,7 +54,10 @@ def verify_nas(
                 f"Size mismatch: expected {row['staged_size']}, got {actual_size}",
             )
 
-        actual_hash = sha256_file(dest)
+        try:
+            actual_hash = sha256_file(dest)
+        except OSError as exc:
+            return (row["id"], False, f"Read error during SHA-256: {exc}")
         if actual_hash != row["staged_sha256"]:
             return (row["id"], False, "SHA-256 mismatch")
 

@@ -5,10 +5,23 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import os
 import re
 import zipfile
 from pathlib import Path
 from typing import Any, Callable
+
+
+def win_long_path(path: Path) -> str:
+    """Return a Windows extended-length path (\\\\?\\ or \\\\?\\UNC\\) to bypass 260-char MAX_PATH."""
+    s = str(path)
+    if os.name != "nt" or s.startswith("\\\\?\\"):
+        return s
+    if s.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + s.lstrip("\\")
+    if len(s) >= 2 and s[1] == ":":
+        return "\\\\?\\" + s
+    return s
 
 from g2s.config import MEDIA_EXTENSIONS, WorkLayout
 from g2s.db import ManifestDB
@@ -123,6 +136,12 @@ def find_sidecar_json(media_path: Path) -> Path | None:
         candidate = parent / name
         if candidate.is_file():
             return candidate
+    # Fallback for Google Takeout 46-51 char truncated sidecar names (e.g. .suppl.json)
+    prefix = media_path.name[:38]
+    if prefix:
+        for candidate in sorted(parent.glob(f"{prefix}*.json")):
+            if candidate.is_file() and candidate.name.startswith(media_path.stem[:30]):
+                return candidate
     return None
 
 

@@ -108,3 +108,29 @@ def test_turbo_direct_transfer_and_summary_bytes(tmp_path: Path):
     v_stats = verify_nas(layout, db, max_workers=4)
     assert v_stats["verified"] == 1
     assert db.summary_bytes()["verified"] == 13
+
+
+def test_transfer_isolates_per_file_errors(tmp_path: Path):
+    layout = WorkLayout(tmp_path / "G2S")
+    layout.ensure_dirs()
+    nas_dest = tmp_path / "NAS_SMB" / "Photos"
+    db = ManifestDB(layout.manifest_db)
+    db.init_schema()
+
+    good = layout.staging_dir / "2024" / "04" / "good.jpg"
+    good.parent.mkdir(parents=True, exist_ok=True)
+    good.write_bytes(b"goodbytes")
+    rid_good = db.upsert_scanned("good.jpg", "raw1", 9, None, "2024", "04")
+    db.update_stage(rid_good, "2024/04/good.jpg", sha256_file(good), 9)
+
+    # Missing staged file should fail cleanly without aborting good.jpg
+    rid_bad = db.upsert_scanned("missing.jpg", "raw2", 5, None, "2024", "04")
+    db.update_stage(rid_bad, "2024/04/missing.jpg", "deadbeef", 5)
+
+    t_stats = transfer_to_nas(layout, db, nas_dest, max_workers=2)
+    assert t_stats["transferred"] == 1
+    assert t_stats["failed"] == 1
+    assert (nas_dest / "2024" / "04" / "good.jpg").is_file()
+    counts = db.summary_counts()
+    assert counts["transferred"] == 1
+    assert counts["verify_failed"] == 1
