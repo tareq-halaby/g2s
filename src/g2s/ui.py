@@ -668,11 +668,12 @@ async function refresh() {
 
     const total = d.counts.total || 0;
     const uniqueExpected = Math.max(0, total - d.counts.duplicate_skipped);
-    const stagedDone = d.counts.staged + d.counts.duplicate_skipped;
+    const transferredDone = d.counts.transferred + d.counts.verified;
+    const stagedDone = d.counts.staged + d.counts.duplicate_skipped + transferredDone + d.counts.verify_failed;
     const allPassed = total > 0 && d.counts.verified === uniqueExpected && d.counts.verify_failed === 0 && !d.running;
 
     document.getElementById('pStaged').textContent = total > 0 ? Math.round((stagedDone / total) * 100) + '%' : '0%';
-    document.getElementById('pTrans').textContent = uniqueExpected > 0 ? Math.round((d.counts.transferred / uniqueExpected) * 100) + '%' : '0%';
+    document.getElementById('pTrans').textContent = uniqueExpected > 0 ? Math.round((transferredDone / uniqueExpected) * 100) + '%' : '0%';
     document.getElementById('pVer').textContent = uniqueExpected > 0 ? Math.round((d.counts.verified / uniqueExpected) * 100) + '%' : '0%';
 
     const setStage = (num, state, badge, meta, barPct) => {
@@ -695,30 +696,30 @@ async function refresh() {
       phaseText = 'Completed & 100% Verified!';
       setStage(1, 'done', 'Done', total.toLocaleString() + ' scanned', 100);
       setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged', 100);
-      setStage(3, 'done', 'Done', d.counts.transferred.toLocaleString() + ' transferred', 100);
+      setStage(3, 'done', 'Done', transferredDone.toLocaleString() + ' transferred', 100);
       setStage(4, 'done', 'Done', d.counts.verified.toLocaleString() + ' verified', 100);
     } else if (total > 0) {
       const uDenom = Math.max(1, uniqueExpected);
       const stageRatio = Math.min(1, stagedDone / total);
-      const transRatio = Math.min(1, d.counts.transferred / uDenom);
+      const transRatio = Math.min(1, transferredDone / uDenom);
       const verRatio = Math.min(1, d.counts.verified / uDenom);
       pct = Math.round((0.10 + stageRatio * 0.40 + transRatio * 0.30 + verRatio * 0.20) * 100);
 
       const stageLeft = Math.max(0, total - stagedDone);
-      const transLeft = Math.max(0, uniqueExpected - d.counts.transferred);
+      const transLeft = Math.max(0, uniqueExpected - transferredDone);
       const verLeft = Math.max(0, uniqueExpected - d.counts.verified);
 
       setStage(1, 'done', 'Done', total.toLocaleString() + ' files found', 100);
 
-      if (d.counts.verified > 0 || (uniqueExpected > 0 && d.counts.transferred >= uniqueExpected)) {
+      if (d.counts.verified > 0 || (uniqueExpected > 0 && transferredDone >= uniqueExpected)) {
         activeStageNum = 4; activeDone = d.counts.verified; activeLeft = verLeft;
         const p4 = Math.round(verRatio * 100);
         phaseText = 'Stage 4/4: Verifying SHA-256 on NAS — ' + verLeft.toLocaleString() + ' left';
         setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged', 100);
-        setStage(3, 'done', 'Done', d.counts.transferred.toLocaleString() + ' transferred', 100);
+        setStage(3, 'done', 'Done', transferredDone.toLocaleString() + ' transferred', 100);
         setStage(4, 'active', p4 + '%', verLeft.toLocaleString() + ' left', p4);
-      } else if (d.counts.transferred > 0 || stagedDone >= total) {
-        activeStageNum = 3; activeDone = d.counts.transferred; activeLeft = transLeft;
+      } else if (transferredDone > 0 || stagedDone >= total) {
+        activeStageNum = 3; activeDone = transferredDone; activeLeft = transLeft;
         const p3 = Math.round(transRatio * 100);
         phaseText = 'Stage 3/4: Transferring to NAS — ' + transLeft.toLocaleString() + ' left';
         setStage(2, 'done', 'Done', stagedDone.toLocaleString() + ' staged', 100);
